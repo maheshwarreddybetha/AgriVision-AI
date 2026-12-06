@@ -1,0 +1,129 @@
+/* AYVAM AI - Dark Theme */
+
+html.dark-theme,
+body.dark-theme {
+  background: #0b120e !important;
+  color: #e8f3eb !important;
+}
+
+.dark-theme .app {
+  background: #0b120e !important;
+  color: #e8f3eb !important;
+}
+
+.dark-theme .sidebar,
+.dark-theme .topbar,
+.dark-theme .stat-card,
+.dark-theme .overview-card,
+.dark-theme .ai-status-card,
+.dark-theme .alerts-card,
+.dark-theme .farm-card,
+.dark-theme .coming-soon-page,
+.dark-theme .ai-chat-container,
+.dark-theme .farm-modal {
+  background: #111a15 !important;
+  color: #e8f3eb !important;
+  border-color: #26362c !important;
+}
+
+.dark-theme .main,
+.dark-theme .content,
+.dark-theme .dashboard-page,
+.dark-theme .farms-page,
+.dark-theme .ai-assistant-page {
+  background: #0b120e !important;
+  color: #e8f3eb !important;
+}
+
+.dark-theme h1,
+.dark-theme h2,
+.dark-theme h3,
+.dark-theme h4,
+.dark-theme strong,
+.dark-theme label {
+  color: #f2faf4 !important;
+}
+
+.dark-theme p,
+.dark-theme span,
+.dark-theme small,
+.dark-theme .farm-details span,
+.dark-theme .ai-disclaimer {
+  color: #aebdb3 !important;
+}
+
+.dark-theme input,
+.dark-theme select,
+.dark-theme textarea {
+  background: #18231c !important;
+  color: #f2faf4 !important;
+  border-color: #33463a !important;
+}
+
+.dark-theme input::placeholder,
+.dark-theme textarea::placeholder {
+  color: #819087 !important;
+}
+
+.dark-theme .menu-item {
+  color: #b8c7bd !important;
+}
+
+.dark-theme .menu-item:hover,
+.dark-theme .menu-item.active {
+  background: #1c3023 !important;
+  color: #8ee09f !important;
+}
+
+.dark-theme .text-button,
+.dark-theme .farm-location,
+.dark-theme .section-kicker {
+  color: #7fda91 !important;
+}
+
+.dark-theme .chat-bubble.ai-bubble {
+  background: #18231c !important;
+  color: #edf7ef !important;
+  border-color: #2b3d31 !important;
+}
+
+.dark-theme .chat-bubble.user-bubble {
+  color: #ffffff !important;
+}
+
+.dark-theme .ai-input-area {
+  background: #111a15 !important;
+  border-color: #26362c !important;
+}
+
+.dark-theme .theme-toggle-button {
+  background: #1a271e !important;
+  color: #f4d86a !important;
+  border-color: #33463a !important;
+}
+
+.dark-theme .theme-toggle-button:hover {
+  background: #243629 !important;
+}
+
+.theme-toggle-button {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid #dfe8e1;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.theme-toggle-button:hover {
+  transform: translateY(-1px);
+}
+
+.dark-theme .modal-overlay {
+  background: rgba(0, 0, 0, 0.72) !important;
+}
