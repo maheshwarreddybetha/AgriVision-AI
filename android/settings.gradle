@@ -1,0 +1,17 @@
+include ':app'
+project(':app').projectDir = new File(rootDir, '../website/android/app')
+
+def cordovaPluginsDir = new File(rootDir, '../website/android/capacitor-cordova-android-plugins')
+if (cordovaPluginsDir.exists()) {
+    include ':capacitor-cordova-android-plugins'
+    project(':capacitor-cordova-android-plugins').projectDir = cordovaPluginsDir
+}
+
+def capAndroidDir = new File(rootDir, '../website/node_modules/@capacitor/android/capacitor')
+if (!capAndroidDir.exists()) {
+    capAndroidDir = new File(rootDir, '../node_modules/@capacitor/android/capacitor')
+}
+if (capAndroidDir.exists()) {
+    include ':capacitor-android'
+    project(':capacitor-android').projectDir = capAndroidDir
+}
