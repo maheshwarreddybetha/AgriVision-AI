@@ -1,0 +1,133 @@
+# ==============================================================================
+# AYVAM AI — Root .gitignore
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Secrets & Environment Variables
+# ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*secret*.json
+*.secret
+secrets/
+service-account*.json
+google-services.json
+
+# ------------------------------------------------------------------------------
+# SQLite Databases (including WAL / SHM journal files)
+# ------------------------------------------------------------------------------
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# ------------------------------------------------------------------------------
+# Node.js Dependencies & Build Output
+# ------------------------------------------------------------------------------
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+dist-ssr/
+
+# ------------------------------------------------------------------------------
+# Python Environments & Caches
+# ------------------------------------------------------------------------------
+venv/
+.venv/
+**/venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# ------------------------------------------------------------------------------
+# ML Training Checkpoints & Temporary Files
+# ------------------------------------------------------------------------------
+checkpoints/
+**/checkpoints/
+*.ckpt
+*.ckpt.*
+*.weights.h5
+*.tmp
+*.temp
+*.part
+ml-model/runs/
+ml-model/tmp/
+
+# ------------------------------------------------------------------------------
+# Android Signing Keys, Keystores & Local SDK Config
+# ------------------------------------------------------------------------------
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+local.properties
+**/local.properties
+
+# ------------------------------------------------------------------------------
+# Gradle Caches & Android Build Outputs
+# ------------------------------------------------------------------------------
+.gradle/
+**/.gradle/
+gradle-home-test/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ------------------------------------------------------------------------------
+# Logs & Diagnostic Outputs
+# ------------------------------------------------------------------------------
+*.log
+*-log.txt
+android-build-log.txt
+gradle-debug-log.txt
+gradle-package-debug.log
+resvalues-test-log.txt
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ------------------------------------------------------------------------------
+# Backup, Snapshot & Duplicate Files
+# ------------------------------------------------------------------------------
+*.bak
+*.orig
+*.rej
+*~
+*.before-*
+*_before_*
+*.backup*
+*_backup*
+*_old.js
+* (1).*
+backend-recovery-*/
+login-auth-backup-*/
+login-location-backup-*/
+design-backup-*/
+res-backup-*/
+backend/recovery-test/
+
+# ------------------------------------------------------------------------------
+# IDE & OS Files
+# ------------------------------------------------------------------------------
+.idea/
+**/.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

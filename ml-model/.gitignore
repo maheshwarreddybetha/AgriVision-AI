@@ -1,0 +1,12 @@
+/venv/
+/datasets/
+/models/*
+!/models/rice_mobilenetv2_v2.keras
+!/models/rice_class_names.json
+!/models/cotton_mobilenetv2.keras
+!/models/cotton_class_names.json
+!/models/chilli_mobilenetv2.keras
+!/models/chilli_class_names.json
+/inspection_*.png
+/misclassified_*.png
+/experiments/

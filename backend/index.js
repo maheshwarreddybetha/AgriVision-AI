@@ -1,6 +1,5 @@
 ﻿const express = require("express");
 const cors = require("cors");
-const OpenAI = require("openai");
 const multer = require("multer");
 const fs = require("fs");
 const os = require("os");
@@ -13,14 +12,6 @@ require("dotenv").config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-
-// ======================================================
-// OPENAI CLIENT
-// ======================================================
-
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || "not-configured",
-});
 
 const execFileAsync =
   promisify(execFile);
@@ -36,7 +27,7 @@ const AYVAM_ML_DIR =
     "ml-model"
   );
 
-const RICE_PYTHON =
+const AYVAM_PYTHON =
   process.env.PYTHON_PATH ||
   (process.platform === "win32"
     ? path.join(AYVAM_ML_DIR, "venv", "Scripts", "python.exe")
@@ -49,6 +40,13 @@ const RICE_PREDICT_SCRIPT =
     AYVAM_ML_DIR,
     "inference",
     "predict_rice.py"
+  );
+
+const CROP_PREDICT_SCRIPT =
+  path.join(
+    AYVAM_ML_DIR,
+    "inference",
+    "predict_crop.py"
   );
 
 // ======================================================
@@ -186,6 +184,7 @@ const aiEndpointRateLimiter = createRateLimiter({
 
 // AYVAM AI farmer authentication routes
 require("./authRoutes")(app);
+require("./locationRoutes")(app);
 
 // ======================================================
 // LANGUAGE DATABASE
@@ -488,57 +487,6 @@ function detectFarmAndCrop(
     needsFarmClarification:
       true,
   };
-}
-
-// ======================================================
-// JSON EXTRACTION
-// ======================================================
-
-function extractJsonFromText(text) {
-  if (!text) {
-    return null;
-  }
-
-  let cleaned =
-    String(text).trim();
-
-  cleaned = cleaned
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  try {
-    return JSON.parse(cleaned);
-  } catch (error) {
-    const firstBrace =
-      cleaned.indexOf("{");
-
-    const lastBrace =
-      cleaned.lastIndexOf("}");
-
-    if (
-      firstBrace !== -1 &&
-      lastBrace !== -1 &&
-      lastBrace > firstBrace
-    ) {
-      const possibleJson =
-        cleaned.substring(
-          firstBrace,
-          lastBrace + 1
-        );
-
-      try {
-        return JSON.parse(
-          possibleJson
-        );
-      } catch (jsonError) {
-        return null;
-      }
-    }
-
-    return null;
-  }
 }
 
 // ======================================================
@@ -2280,10 +2228,10 @@ const RICE_DISEASE_KNOWLEDGE = {
 };
 
 // ======================================================
-// AYVAM RICE MODEL HELPERS
+// AYVAM CROP MODEL HELPERS
 // ======================================================
 
-function getRiceCropContext(farmContext) {
+function getDiseaseCropContext(farmContext) {
   const contexts =
     Array.isArray(farmContext)
       ? farmContext
@@ -2297,7 +2245,6 @@ function getRiceCropContext(farmContext) {
         item?.crop,
         item?.cropName,
         item?.cropId,
-        item?.name,
       ]
         .filter(Boolean)
         .join(" ")
@@ -2316,19 +2263,36 @@ function getRiceCropContext(farmContext) {
     return "rice";
   }
 
+  if (cropText.includes("cotton")) {
+    return "cotton";
+  }
+
+  if (
+    cropText.includes("chilli") ||
+    cropText.includes("chili")
+  ) {
+    return "chilli";
+  }
+
   return "other";
 }
 
-async function runAyvamRiceModel(imageBuffer, originalName) {
-  if (!fs.existsSync(RICE_PYTHON)) {
+async function runAyvamModel(
+  scriptPath,
+  cropName,
+  imageBuffer,
+  originalName,
+  scriptArgs = []
+) {
+  if (!fs.existsSync(AYVAM_PYTHON)) {
     throw new Error(
-      `AYVAM Rice Python runtime was not found: ${RICE_PYTHON}`
+      `AYVAM ${cropName} Python runtime was not found: ${AYVAM_PYTHON}`
     );
   }
 
-  if (!fs.existsSync(RICE_PREDICT_SCRIPT)) {
+  if (!fs.existsSync(scriptPath)) {
     throw new Error(
-      `AYVAM Rice prediction script was not found: ${RICE_PREDICT_SCRIPT}`
+      `AYVAM ${cropName} prediction script was not found: ${scriptPath}`
     );
   }
 
@@ -2361,9 +2325,10 @@ async function runAyvamRiceModel(imageBuffer, originalName) {
 
     const { stdout } =
       await execFileAsync(
-        RICE_PYTHON,
+        AYVAM_PYTHON,
         [
-          RICE_PREDICT_SCRIPT,
+          scriptPath,
+          ...scriptArgs,
           temporaryImagePath,
         ],
         {
@@ -2378,7 +2343,7 @@ async function runAyvamRiceModel(imageBuffer, originalName) {
 
     if (!output) {
       throw new Error(
-        "AYVAM Rice model returned no output."
+        `AYVAM ${cropName} model returned no output.`
       );
     }
 
@@ -2388,14 +2353,14 @@ async function runAyvamRiceModel(imageBuffer, originalName) {
       result = JSON.parse(output);
     } catch (parseError) {
       throw new Error(
-        "AYVAM Rice model returned invalid JSON."
+        `AYVAM ${cropName} model returned invalid JSON.`
       );
     }
 
     if (!result?.success) {
       throw new Error(
         result?.message ||
-          "AYVAM Rice model prediction failed."
+          `AYVAM ${cropName} model prediction failed.`
       );
     }
 
@@ -2405,6 +2370,29 @@ async function runAyvamRiceModel(imageBuffer, originalName) {
       .unlink(temporaryImagePath)
       .catch(() => {});
   }
+}
+
+async function runAyvamRiceModel(imageBuffer, originalName) {
+  return runAyvamModel(
+    RICE_PREDICT_SCRIPT,
+    "Rice",
+    imageBuffer,
+    originalName
+  );
+}
+
+async function runAyvamCropModel(
+  crop,
+  imageBuffer,
+  originalName
+) {
+  return runAyvamModel(
+    CROP_PREDICT_SCRIPT,
+    crop,
+    imageBuffer,
+    originalName,
+    [crop]
+  );
 }
 
 function buildAyvamRiceDiseaseResult(
@@ -2475,6 +2463,72 @@ function buildAyvamRiceDiseaseResult(
   );
 }
 
+function buildAyvamCropDiseaseResult(
+  prediction,
+  crop
+) {
+  const disease =
+    String(prediction?.disease || "Unable to determine");
+  const confidence = Math.max(
+    0,
+    Math.min(
+      100,
+      Number(prediction?.confidence) || 0
+    )
+  );
+  const normalizedDisease = disease.toLowerCase();
+  const isHealthy = normalizedDisease.includes("healthy");
+  const isPest =
+    normalizedDisease.includes("mite") ||
+    normalizedDisease.includes("thrip") ||
+    normalizedDisease.includes("jassid");
+  const isDeficiency =
+    normalizedDisease.includes("nutritional");
+  const isKnownDisease =
+    normalizedDisease.includes("bacterial blight") ||
+    normalizedDisease.includes("curl virus") ||
+    normalizedDisease.includes("cercospora") ||
+    normalizedDisease.includes("powdery mildew");
+  const status =
+    confidence < 80
+      ? "uncertain"
+      : isHealthy
+        ? "healthy"
+        : isPest
+          ? "possible_pest"
+          : isDeficiency
+            ? "possible_deficiency"
+            : isKnownDisease
+              ? "possible_disease"
+              : "uncertain";
+  const cropLabel =
+    crop === "chilli" ? "Chilli" : "Cotton";
+
+  return normalizeDiseaseResult({
+    status,
+    disease,
+    confidence,
+    summary:
+      status === "uncertain"
+        ? `The AYVAM ${cropLabel} model's closest known class is ${disease}. This result is uncertain and needs field inspection.`
+        : `The AYVAM ${cropLabel} image-screening model matched the image to ${disease} with ${confidence.toFixed(2)}% model confidence. This is not a laboratory diagnosis.`,
+    symptoms: [],
+    possibleCauses: [],
+    recommendedActions: [
+      "Inspect several plants and compare symptoms across the field before taking action.",
+      "For serious or spreading symptoms, confirm with a local agricultural extension specialist.",
+      "Do not make a pesticide or fertilizer decision from this image result alone.",
+    ],
+    prevention: [
+      "Use locally recommended crop-management and integrated pest-management practices.",
+    ],
+    precautions: [
+      `The ${cropLabel} model only recognizes its listed training classes and may not recognize other diseases, pests, nutrient problems, or image types.`,
+      "Model confidence is not a calibrated probability; verify important decisions with local agricultural guidance.",
+    ],
+  });
+}
+
 // ======================================================
 // DISEASE DETECTION API
 // ======================================================
@@ -2534,11 +2588,14 @@ app.post(
       // --------------------------------------------------
 
       const cropContext =
-        getRiceCropContext(
+        getDiseaseCropContext(
           farmContext
         );
 
-      if (cropContext === "other") {
+      if (!["rice", "cotton", "chilli"].includes(cropContext)) {
+        const cropRequired =
+          cropContext === "unknown";
+
         return res.json({
           success: true,
 
@@ -2546,19 +2603,24 @@ app.post(
             normalizeDiseaseResult({
               status: "uncertain",
               disease:
-                "Rice model not applicable",
+                cropRequired
+                  ? "Crop selection required"
+                  : "Crop model not available",
               confidence: 0,
               summary:
-                "The current AYVAM disease model supports rice diseases. A crop-specific model is not yet connected for the selected crop.",
+                cropRequired
+                  ? "Select a crop before using image screening."
+                  : "AYVAM image screening currently supports Rice, Cotton, and Chilli only. A model for the selected crop is not available.",
               symptoms: [],
               possibleCauses: [],
               recommendedActions: [
-                "Select or provide a rice crop image for the current Rice disease model.",
-                "Do not use this Rice model result to diagnose another crop.",
+                cropRequired
+                  ? "Select Rice, Cotton, or Chilli to use the available crop-specific model."
+                  : "Do not use another crop's model to assess this image.",
               ],
               prevention: [],
               precautions: [
-                "AYVAM is being expanded crop by crop. Cotton and other crop-specific models will be connected separately.",
+                "Only the selected crop-specific model may be used for image screening.",
               ],
             }),
 
@@ -2568,29 +2630,40 @@ app.post(
           language,
 
           model:
-            "AYVAM Rice MobileNetV2",
+            "AYVAM crop-specific MobileNetV2",
         });
       }
 
       // --------------------------------------------------
-      // AYVAM Rice ML inference
+      // AYVAM crop-specific ML inference
       // --------------------------------------------------
 
       const prediction =
-        await runAyvamRiceModel(
-          req.file.buffer,
-          req.file.originalname
-        );
+        cropContext === "rice"
+          ? await runAyvamRiceModel(
+              req.file.buffer,
+              req.file.originalname
+            )
+          : await runAyvamCropModel(
+              cropContext,
+              req.file.buffer,
+              req.file.originalname
+            );
 
       // --------------------------------------------------
       // Build farmer-facing result
       // --------------------------------------------------
 
       const normalizedResult =
-        buildAyvamRiceDiseaseResult(
-          prediction,
-          language
-        );
+        cropContext === "rice"
+          ? buildAyvamRiceDiseaseResult(
+              prediction,
+              language
+            )
+          : buildAyvamCropDiseaseResult(
+              prediction,
+              cropContext
+            );
 
       // --------------------------------------------------
       // Return result
@@ -2610,7 +2683,7 @@ app.post(
         language,
 
         model:
-          "AYVAM Rice MobileNetV2",
+          prediction.model,
       });
     } catch (error) {
       console.error(
@@ -2757,145 +2830,6 @@ function getDailyWeatherSummary(
       weather.timezone ||
       null,
   };
-}
-
-// ======================================================
-// WEATHER RISK SIGNALS
-// ======================================================
-
-function createWeatherRiskSignals(
-  weather
-) {
-  const summary =
-    getDailyWeatherSummary(
-      weather
-    );
-
-  if (!summary.available) {
-    return [];
-  }
-
-  const signals = [];
-
-  const {
-    temperature,
-    humidity,
-    wind,
-    rainProbability,
-    expectedRain,
-  } = summary;
-
-  // ----------------------------------------------------
-  // RAIN
-  // ----------------------------------------------------
-
-  if (
-    rainProbability >= 70 ||
-    expectedRain >= 10
-  ) {
-    signals.push({
-      type: "rain",
-
-      severity:
-        expectedRain >= 25
-          ? "high"
-          : "medium",
-
-      message:
-        "Significant rainfall is expected. Avoid unnecessary irrigation and plan field operations around rainfall.",
-    });
-  } else if (
-    rainProbability >= 40 ||
-    expectedRain > 0
-  ) {
-    signals.push({
-      type: "rain",
-
-      severity: "low",
-
-      message:
-        "Rain is possible today. Check field moisture before irrigation and avoid unnecessary water application.",
-    });
-  }
-
-  // ----------------------------------------------------
-  // HIGH HUMIDITY
-  // ----------------------------------------------------
-
-  if (
-    Number.isFinite(humidity) &&
-    humidity >= 80
-  ) {
-    signals.push({
-      type:
-        "disease_risk",
-
-      severity:
-        "medium",
-
-      message:
-        "High humidity may increase the risk of fungal and moisture-related crop diseases. Inspect leaves and maintain appropriate drainage.",
-    });
-  }
-
-  // ----------------------------------------------------
-  // HIGH TEMPERATURE
-  // ----------------------------------------------------
-
-  if (
-    Number.isFinite(temperature) &&
-    temperature >= 38
-  ) {
-    signals.push({
-      type: "heat",
-
-      severity:
-        "high",
-
-      message:
-        "High temperature may cause heat stress. Check soil moisture and crop condition.",
-    });
-  }
-
-  // ----------------------------------------------------
-  // LOW TEMPERATURE
-  // ----------------------------------------------------
-
-  if (
-    Number.isFinite(temperature) &&
-    temperature <= 10
-  ) {
-    signals.push({
-      type: "cold",
-
-      severity:
-        "medium",
-
-      message:
-        "Low temperature may affect sensitive crops. Monitor crop condition.",
-    });
-  }
-
-  // ----------------------------------------------------
-  // STRONG WIND
-  // ----------------------------------------------------
-
-  if (
-    Number.isFinite(wind) &&
-    wind >= 35
-  ) {
-    signals.push({
-      type: "wind",
-
-      severity:
-        "high",
-
-      message:
-        "Strong winds are possible. Check crop supports, irrigation equipment and vulnerable plants.",
-    });
-  }
-
-  return signals;
 }
 
 // ======================================================
@@ -3084,99 +3018,67 @@ function buildSmartAlerts({
   );
 }
 
-// ======================================================
-// SMART ALERT AI INSTRUCTIONS
-// ======================================================
+function buildLocalFarmReport({ farm, crop, weather, alerts }) {
+  const summary = getDailyWeatherSummary(weather);
+  const overallStatus = alerts.some(
+    (alert) => alert.severity === "high"
+  )
+    ? "urgent"
+    : alerts.some((alert) => alert.severity === "medium")
+      ? "attention"
+      : "normal";
+  const weatherSummary = summary.available
+    ? `Temperature: ${summary.temperature ?? "not available"}°C. Humidity: ${summary.humidity ?? "not available"}%. Rain probability: ${summary.rainProbability}%. Expected rain: ${summary.expectedRain} mm.`
+    : "Live weather data is unavailable. Check local conditions before weather-sensitive farm work.";
+  const priorityAlert = alerts.find(
+    (alert) =>
+      alert.severity === "high" ||
+      alert.severity === "medium"
+  );
+  const cropName = crop?.name || farm?.crop || "your crop";
 
-function buildSmartAlertsInstructions({
-  farm,
-  crop,
-  weather,
-  ruleAlerts,
-  language,
-}) {
-  const languageName =
-    languageNames[language] ||
-    "English";
-
-  return `
-You are AYVAM AI.
-
-Create practical smart alerts for a farmer.
-
-Respond in ${languageName}.
-
-Use the farm, crop and weather information supplied below.
-
-IMPORTANT:
-
-- Do not invent weather data.
-- Do not invent soil test results.
-- Do not claim a disease is confirmed.
-- Do not recommend dangerous pesticide mixtures.
-- Do not invent pesticide doses.
-- Do not recommend fertilizer simply because it is a new day.
-- Consider rainfall before irrigation.
-- Consider rainfall before fertilizer application.
-- Consider the crop's known water requirement.
-- Consider the crop's known diseases and pests.
-- Give simple farmer-friendly advice.
-- Prioritize the most important alerts.
-- Avoid duplicate alerts.
-- Maximum 8 alerts.
-
-Return ONLY valid JSON:
-
-{
-  "overallStatus": "normal | attention | urgent",
-  "dailySummary": "string",
-  "noUrgentAction": false,
-  "alerts": [
-    {
-      "type": "weather | irrigation | fertilizer | disease_risk | crop | general",
-      "severity": "low | medium | high",
-      "title": "string",
-      "message": "string",
-      "action": "string"
-    }
-  ],
-  "todayPriority": "string",
-  "generalAdvice": [
-    "string"
-  ],
-  "importantNote": "string"
-}
-
-Farm:
-${JSON.stringify(
-  farm || null,
-  null,
-  2
-)}
-
-Crop:
-${JSON.stringify(
-  crop || null,
-  null,
-  2
-)}
-
-Weather:
-${JSON.stringify(
-  getDailyWeatherSummary(
-    weather
-  ),
-  null,
-  2
-)}
-
-Rule-based alerts:
-${JSON.stringify(
-  ruleAlerts || [],
-  null,
-  2
-)}
-`;
+  return {
+    reportTitle: `${farm?.name || "Farm"} Daily Farm Report`,
+    weatherSummary,
+    overallStatus,
+    alerts,
+    todayActions: alerts.map((alert) => ({
+      title: alert.title,
+      description: alert.action,
+    })),
+    irrigationAdvice: summary.available
+      ? summary.rainProbability >= 70 || summary.expectedRain >= 10
+        ? "Rain is likely. Check soil moisture and avoid unnecessary irrigation."
+        : "Check soil moisture and crop stage before irrigating."
+      : "Weather data is unavailable. Check field soil moisture before irrigating.",
+    fertilizerAdvice: summary.available &&
+      (summary.rainProbability >= 60 || summary.expectedRain >= 5)
+        ? "Rain may reduce fertilizer-use efficiency. Delay non-essential fertilizer application until conditions are suitable."
+        : "Base fertilizer decisions on soil-test results, crop stage and local recommendations.",
+    diseaseRiskAdvice: summary.available && summary.humidity >= 75
+      ? "High humidity can increase moisture-related disease risk. Inspect leaves and maintain field drainage."
+      : "Inspect crops regularly for symptoms; this weather summary alone cannot diagnose disease.",
+    cropAdvice: `Monitor ${cropName} growth and follow locally recommended crop-management practices.`,
+    monitoringAdvice: [
+      `Inspect ${cropName} for changes in leaf colour, pests or disease symptoms.`,
+      "Check soil moisture and drainage before irrigation or other field work.",
+    ],
+    noUrgentAction: !alerts.some(
+      (alert) => alert.severity === "high"
+    ),
+    todayPriority:
+      priorityAlert?.action ||
+      `Continue regular monitoring of ${cropName}.`,
+    dailySummary:
+      `${overallStatus === "normal" ? "No urgent rule-based alerts" : "Farm conditions need attention"} for ${farm?.name || "your farm"}. ${weatherSummary}`,
+    generalAdvice: [
+      "Verify field conditions before acting on weather-based guidance.",
+      "Use soil tests and local agricultural recommendations for fertilizer decisions.",
+      "The AYVAM rice disease model supports rice only and does not replace field diagnosis.",
+    ],
+    importantNote:
+      "These recommendations are generated from AYVAM crop data and farm rules, not a generative AI model. Confirm important decisions with local agricultural guidance.",
+  };
 }
 
 // ======================================================
@@ -3267,130 +3169,21 @@ app.post(
           weather,
         });
 
-      const instructions =
-        buildSmartAlertsInstructions({
-          farm,
-          crop: cropInfo,
-          weather,
-          ruleAlerts,
-          language,
-        });
-
-      const response =
-        await openai.responses.create({
-          model:
-            "gpt-5.6-luna",
-
-          instructions,
-
-          input:
-            "Create today's smart alerts and farm action summary.",
-        });
-
-      const aiResult =
-        extractJsonFromText(
-          response.output_text || ""
-        ) || {};
-
-      const aiAlerts =
-        Array.isArray(
-          aiResult.alerts
-        )
-          ? aiResult.alerts
-              .slice(0, 8)
-              .map(
-                (
-                  alert,
-                  index
-                ) => ({
-                  id:
-                    `ai-alert-${index + 1}`,
-
-                  type:
-                    alert.type ||
-                    "general",
-
-                  severity:
-                    [
-                      "low",
-                      "medium",
-                      "high",
-                    ].includes(
-                      alert.severity
-                    )
-                      ? alert.severity
-                      : "low",
-
-                  title:
-                    alert.title ||
-                    "Farm Alert",
-
-                  message:
-                    alert.message ||
-                    "",
-
-                  action:
-                    alert.action ||
-                    "Monitor the farm condition.",
-                })
-              )
-          : [];
+      const report = buildLocalFarmReport({
+        farm,
+        crop: cropInfo,
+        weather,
+        alerts: ruleAlerts,
+      });
 
       res.json({
         success: true,
 
-        alerts:
-          aiAlerts,
+        alerts: ruleAlerts,
 
         ruleAlerts,
 
-        report: {
-          overallStatus:
-            [
-              "normal",
-              "attention",
-              "urgent",
-            ].includes(
-              aiResult.overallStatus
-            )
-              ? aiResult.overallStatus
-              : ruleAlerts.some(
-                  (alert) =>
-                    alert.severity ===
-                    "high"
-                )
-              ? "urgent"
-              : ruleAlerts.length > 0
-              ? "attention"
-              : "normal",
-
-          dailySummary:
-            aiResult.dailySummary ||
-            "Daily farm conditions have been analyzed.",
-
-          noUrgentAction:
-            Boolean(
-              aiResult.noUrgentAction
-            ),
-
-          alerts:
-            aiAlerts,
-
-          todayPriority:
-            aiResult.todayPriority ||
-            "Continue regular crop monitoring.",
-
-          generalAdvice:
-            Array.isArray(
-              aiResult.generalAdvice
-            )
-              ? aiResult.generalAdvice
-              : [],
-
-          importantNote:
-            aiResult.importantNote ||
-            "Weather-based recommendations should be checked against actual field conditions.",
-        },
+        report,
 
         farm,
 
@@ -3405,7 +3198,7 @@ app.post(
           new Date().toISOString(),
 
         aiEnhanced:
-          true,
+          false,
       });
     } catch (error) {
       console.error(
@@ -3421,121 +3214,6 @@ app.post(
     }
   }
 );
-
-// ======================================================
-// DAILY FARM REPORT AI INSTRUCTIONS
-// ======================================================
-
-function buildDailyFarmReportInstructions({
-  farm,
-  crop,
-  weather,
-  language,
-}) {
-  const languageName =
-    languageNames[language] ||
-    "English";
-
-  const weatherSummary =
-    getDailyWeatherSummary(
-      weather
-    );
-
-  const weatherRisks =
-    createWeatherRiskSignals(
-      weather
-    );
-
-  return `
-You are AYVAM AI.
-
-Create a DAILY FARM REPORT for the farmer.
-
-Respond in ${languageName}.
-
-The report must be practical, simple and agricultural.
-
-Use:
-1. Farm information
-2. Crop information
-3. Current weather
-4. Today's forecast
-5. Crop requirements
-6. Irrigation method
-7. Planting date if available
-
-IMPORTANT:
-
-- Do not invent weather data.
-- Do not invent soil test results.
-- Do not give dangerous pesticide mixtures.
-- Do not invent pesticide doses.
-- Do not recommend irrigation when significant rainfall is expected unless crop conditions clearly justify it.
-- Do not recommend fertilizer simply because it is a daily report.
-- If no action is required, explicitly say so.
-- Recommendations should be prioritized.
-- Distinguish between "monitor" and "action required".
-- Weather information is advisory and should be confirmed with local conditions.
-- For chemical products, tell farmers to follow registered product labels and local agricultural recommendations.
-
-Return ONLY valid JSON:
-
-{
-  "reportTitle": "string",
-  "weatherSummary": "string",
-  "overallStatus": "normal | attention | urgent",
-  "alerts": [
-    {
-      "type": "weather | irrigation | fertilizer | disease_risk | crop | general",
-      "severity": "low | medium | high",
-      "title": "string",
-      "message": "string",
-      "action": "string"
-    }
-  ],
-  "todayActions": [
-    "string"
-  ],
-  "irrigationAdvice": "string",
-  "fertilizerAdvice": "string",
-  "diseaseRiskAdvice": "string",
-  "cropAdvice": "string",
-  "monitoringAdvice": [
-    "string"
-  ],
-  "noUrgentAction": false,
-  "importantNote": "string"
-}
-
-Farm:
-${JSON.stringify(
-  farm || null,
-  null,
-  2
-)}
-
-Crop:
-${JSON.stringify(
-  crop || null,
-  null,
-  2
-)}
-
-Weather:
-${JSON.stringify(
-  weatherSummary,
-  null,
-  2
-)}
-
-Weather risk signals:
-${JSON.stringify(
-  weatherRisks,
-  null,
-  2
-)}
-`;
-}
 
 // ======================================================
 // DAILY FARM REPORT API
@@ -3618,47 +3296,22 @@ app.post(
         }
       }
 
-      const instructions =
-        buildDailyFarmReportInstructions({
-          farm,
-          crop: cropInfo,
-          weather,
-          language,
-        });
-
-      const response =
-        await openai.responses.create({
-          model:
-            "gpt-5.6-luna",
-
-          instructions,
-
-          input:
-            "Generate today's Daily Farm Report.",
-        });
-
-      const outputText =
-        response.output_text ||
-        "";
-
-      const result =
-        extractJsonFromText(
-          outputText
-        );
-
-      if (!result) {
-        return res.status(500).json({
-          success: false,
-          message:
-            "The AI returned an invalid daily report format.",
-        });
-      }
+      const alerts = buildSmartAlerts({
+        farm,
+        crop: cropInfo,
+        weather,
+      });
+      const report = buildLocalFarmReport({
+        farm,
+        crop: cropInfo,
+        weather,
+        alerts,
+      });
 
       res.json({
         success: true,
 
-        report:
-          result,
+        report,
 
         farm,
 
@@ -3745,30 +3398,12 @@ app.post(
           weather,
         });
 
-      const instructions =
-        buildSmartAlertsInstructions({
-          farm,
-          crop,
-          weather,
-          ruleAlerts,
-          language,
-        });
-
-      const response =
-        await openai.responses.create({
-          model:
-            "gpt-5.6-luna",
-
-          instructions,
-
-          input:
-            "Create a complete daily farm intelligence report.",
-        });
-
-      const result =
-        extractJsonFromText(
-          response.output_text || ""
-        );
+      const intelligence = buildLocalFarmReport({
+        farm,
+        crop,
+        weather,
+        alerts: ruleAlerts,
+      });
 
       res.json({
         success: true,
@@ -3782,8 +3417,7 @@ app.post(
         alerts:
           ruleAlerts,
 
-        intelligence:
-          result || null,
+        intelligence,
 
         generatedAt:
           new Date().toISOString(),
@@ -3806,93 +3440,7 @@ app.post(
 );
 
 // ======================================================
-// AI ASSISTANT
-// ======================================================
-
-function buildAssistantInstructions({
-  language,
-  farmContext,
-  selectedFarm,
-  selectedCrop,
-  weatherContext,
-}) {
-  const languageName =
-    languageNames[language] ||
-    "English";
-
-  // Keep the AI prompt compact. The previous version sent the complete
-  // multi-farm object plus full crop/weather objects on every request,
-  // which unnecessarily increased token usage.
-  const farmSummary = selectedFarm
-    ? {
-        name: selectedFarm.name || null,
-        location: selectedFarm.location || null,
-        village: selectedFarm.village || null,
-        mandal: selectedFarm.mandal || null,
-        district: selectedFarm.district || null,
-        state: selectedFarm.state || null,
-        area: selectedFarm.area || null,
-        crop: selectedFarm.crop || null,
-        irrigation: selectedFarm.irrigation || null,
-        plantingDate: selectedFarm.plantingDate || null,
-        latitude: selectedFarm.latitude ?? null,
-        longitude: selectedFarm.longitude ?? null,
-      }
-    : null;
-
-  const cropSummary = selectedCrop
-    ? {
-        name: selectedCrop.name || null,
-        scientificName: selectedCrop.scientificName || null,
-        category: selectedCrop.category || null,
-        seasons: selectedCrop.seasons || [],
-        suitableSoil: selectedCrop.suitableSoil || [],
-        temperature: selectedCrop.temperature || null,
-        rainfall: selectedCrop.rainfall || null,
-        waterRequirement: selectedCrop.waterRequirement || null,
-        growthDuration: selectedCrop.growthDuration || null,
-        irrigation: selectedCrop.irrigation || null,
-        majorDiseases: selectedCrop.majorDiseases || [],
-        majorPests: selectedCrop.majorPests || [],
-      }
-    : null;
-
-  const weatherSummary = weatherContext
-    ? getDailyWeatherSummary(weatherContext)
-    : null;
-
-  return `
-You are AYVAM AI, a specialized agricultural assistant for farmers.
-
-Respond in ${languageName}.
-
-Give practical, simple, farmer-friendly answers.
-Use the supplied farm, crop and weather information.
-Never invent weather or soil data.
-Do not claim a disease is confirmed without sufficient evidence.
-Do not invent pesticide doses or dangerous chemical mixtures.
-For chemical products, advise following the registered product label and local agricultural guidance.
-For fertilizer advice, consider soil testing, crop stage and local recommendations.
-If rainfall is expected, consider whether irrigation or fertilizer timing should be delayed.
-If important information is missing, clearly state what is missing.
-When asked what to do today, prioritize current weather and crop conditions.
-Use short bullet points when useful.
-
-Selected farm:
-${JSON.stringify(farmSummary)}
-
-Selected crop:
-${JSON.stringify(cropSummary)}
-
-Weather summary:
-${JSON.stringify(weatherSummary)}
-
-Answer the farmer's question directly and avoid unnecessary explanation.
-`;
-}
-
-// ======================================================
-// AI ASSISTANT LOCAL FALLBACK
+// LOCAL FARM ASSISTANT
 // ======================================================
 
 function buildLocalAssistantReply({
@@ -3929,6 +3477,39 @@ function buildLocalAssistantReply({
     selectedCrop?.name ||
     selectedFarm?.crop ||
     "your crop";
+
+  const wantsCropRecommendation =
+    query.includes("best crop") ||
+    query.includes("which crop") ||
+    query.includes("what crop") ||
+    query.includes("crop recommendation") ||
+    query.includes("recommend a crop") ||
+    query.includes("what should i grow") ||
+    query.includes("what should i plant") ||
+    query.includes("ఏ పంట") ||
+    query.includes("कौन सी फसल");
+
+  if (wantsCropRecommendation) {
+    if (!selectedFarm) {
+      return "Add or select a farm first, including its location, soil and water availability, so AYVAM can compare suitable crops.";
+    }
+
+    const recommendation = buildLocalCropRecommendation({
+      farm: selectedFarm,
+      weather: weatherContext,
+      season: selectedFarm.season,
+      waterAvailability: selectedFarm.waterAvailability,
+    });
+    const options = recommendation.recommendations
+      .slice(0, 3)
+      .map(
+        (item) =>
+          `${item.rank}. ${item.cropName} (${item.suitabilityScore}/100): ${item.reason}`
+      )
+      .join("\n");
+
+    return `${recommendation.overallAdvice}\n\n${options}\n\n${recommendation.soilTestingAdvice} These are local suitability scores, not yield guarantees. Add soil and water details for a more tailored comparison.`;
+  }
 
   const wantsWeather =
     query.includes("weather") ||
@@ -4005,8 +3586,8 @@ Also check actual soil moisture in the field before irrigating.`;
   }
 
   // Farm status / today's actions.
-  // This runs before the generic farm-context response so questions such as
-  // "How is my farm today?" receive a useful overview even when OpenAI is rate-limited.
+  // This runs before the generic farm-context response so status questions
+  // receive a useful answer without a remote language model.
   const wantsFarmStatus =
     query.includes("how is my farm") ||
     query.includes("how is my field") ||
@@ -4224,7 +3805,6 @@ app.post(
       const {
         selectedFarm,
         selectedCrop,
-        reason,
         needsFarmClarification,
       } =
         detectFarmAndCrop(
@@ -4320,85 +3900,13 @@ app.post(
           message
         );
 
-      // --------------------------------------------------
-      // Build AI instructions
-      // --------------------------------------------------
-
-      const instructions =
-        buildAssistantInstructions({
-          language,
-          farmContext,
-          selectedFarm,
-          selectedCrop,
-          weatherContext:
-            liveWeatherContext,
-        });
-
-      const enhancedInput = `
-Farmer's question:
-${String(message).trim()}
-
-Farm/crop detection reason:
-${reason}
-
-Relevant crops from the question:
-${JSON.stringify(
-  relevantCrops,
-  null,
-  2
-)}
-
-Answer the farmer's question using the available information.
-`;
-
-      // --------------------------------------------------
-      // OpenAI Responses API
-      // --------------------------------------------------
-
-      let reply = "";
-
-      try {
-        const response =
-          await openai.responses.create({
-            model:
-              process.env.OPENAI_CHAT_MODEL ||
-              "gpt-5.6-luna",
-
-            instructions,
-
-            input:
-              enhancedInput,
-
-            max_output_tokens: 800,
-          });
-
-        reply =
-          response.output_text ||
-          "I could not generate a response right now.";
-      } catch (aiError) {
-        const isRateLimit =
-          aiError?.status === 429 ||
-          aiError?.statusCode === 429 ||
-          aiError?.code === "rate_limit_exceeded";
-
-        if (!isRateLimit) {
-          throw aiError;
-        }
-
-        console.warn(
-          "⚠️ OpenAI rate limit reached. Using local AYVAM AI fallback for this request."
-        );
-
-        reply =
-          buildLocalAssistantReply({
-            message,
-            language,
-            selectedFarm,
-            selectedCrop,
-            weatherContext:
-              liveWeatherContext,
-          });
-      }
+      const reply = buildLocalAssistantReply({
+        message,
+        language,
+        selectedFarm,
+        selectedCrop,
+        weatherContext: liveWeatherContext,
+      });
 
       // --------------------------------------------------
       // Return response

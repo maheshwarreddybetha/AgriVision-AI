@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { buildApiUrl, formatBackendError } from "./api";
+import OnboardingWizard, {
+  type OnboardingProfile,
+} from "./OnboardingWizard";
+import {
+  getDiseaseLabels,
+  localizeDiseaseResult,
+} from "./diseaseLocalization";
 import "./App.css";
 import "./dark-theme.css";
 
@@ -3581,12 +3588,30 @@ function migrateLocalStorageKey(
 function App() {
   const [activePage, setActivePage] =
     useState("Dashboard");
+
+  const [language, setLanguage] =
+    useState<Language>(() => {
+      const savedLanguage =
+        migrateLocalStorageKey(
+          "ayvam-language",
+          "agrivision-language"
+        ) as Language | null;
+
+      return savedLanguage &&
+        languageOptions.some((option) => option.code === savedLanguage)
+        ? savedLanguage
+        : "en";
+    });
+
       // AYVAM AI authentication
   const [authFarmer, setAuthFarmer] =
     useState<AuthFarmer | null>(null);
 
   const [authLoading, setAuthLoading] =
     useState(true);
+
+  const [showOnboarding, setShowOnboarding] =
+    useState(false);
 
   const [showAuthModal, setShowAuthModal] =
     useState(false);
@@ -3617,6 +3642,7 @@ function App() {
     let cancelled = false;
 
     const checkAuthSession = async () => {
+      let authenticated = false;
       try {
         const response = await fetch(
           buildApiUrl("/api/auth/me"),
@@ -3630,6 +3656,15 @@ function App() {
 
         if (!cancelled && response.ok && data.success) {
           setAuthFarmer(data.farmer);
+          authenticated = true;
+          const farmerLanguage = data.farmer?.language;
+          if (
+            languageOptions.some(
+              (option) => option.code === farmerLanguage
+            )
+          ) {
+            setLanguage(farmerLanguage as Language);
+          }
         }
       } catch (error) {
         console.error(
@@ -3639,6 +3674,13 @@ function App() {
       } finally {
         if (!cancelled) {
           setAuthLoading(false);
+          if (
+            !authenticated &&
+            localStorage.getItem("ayvam-onboarding-complete") !== "true" &&
+            localStorage.getItem("ayvam-onboarding-dismissed") !== "true"
+          ) {
+            setShowOnboarding(true);
+          }
         }
       }
     };
@@ -3658,20 +3700,6 @@ function App() {
 
   const [isAIThinking, setIsAIThinking] =
     useState(false);
-
-  const [language, setLanguage] =
-    useState<Language>(() => {
-      const savedLanguage =
-        migrateLocalStorageKey(
-          "ayvam-language",
-          "agrivision-language"
-        ) as Language | null;
-
-      return savedLanguage &&
-        languageOptions.some((option) => option.code === savedLanguage)
-        ? savedLanguage
-        : "en";
-    });
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return (
@@ -6639,10 +6667,13 @@ useEffect(() => {
       ])
     );
 
-    const isRiceSelected =
-      /\b(rice|paddy)\b/i.test(selectedCrop);
+    const isSupportedCrop =
+      /\b(rice|paddy|cotton|chilli|chili)\b/i.test(selectedCrop);
 
-    const result = diseaseResult || {};
+    const diseaseLabels = getDiseaseLabels(language);
+    const result = diseaseResult && typeof diseaseResult === "object"
+      ? localizeDiseaseResult(diseaseResult, language)
+      : {};
     const status = String(result.status || "");
     const isUncertainOrNotApplicable = status === "uncertain";
 
@@ -6655,7 +6686,10 @@ useEffect(() => {
     };
 
     const statusLabel =
-      statusLabelMap[status] || "Possible Disease";
+      result.statusLabel ||
+      diseaseLabels.statuses[status] ||
+      statusLabelMap[status] ||
+      diseaseLabels.statuses.possible_disease;
 
     const rawConfidence =
       result.confidence ?? result.confidenceScore;
@@ -6779,7 +6813,7 @@ useEffect(() => {
 
               <div>
                 <h3 style={{ margin: 0 }}>
-                  Crop Health Analysis
+                  {t.diseaseTitle || diseaseLabels.result}
                 </h3>
 
                 <p
@@ -6789,7 +6823,7 @@ useEffect(() => {
                     opacity: 0.7,
                   }}
                 >
-                  Select your farm or crop, then upload a clear leaf, stem or fruit image.
+                  {diseaseLabels.emptyText}
                 </p>
               </div>
             </div>
@@ -6838,7 +6872,7 @@ useEffect(() => {
               )}
 
               <div className="form-group">
-                <label htmlFor="disease-crop-select">🌱 Crop</label>
+                <label htmlFor="disease-crop-select">🌱 {t.crop}</label>
                 <select
                   id="disease-crop-select"
                   value={selectedCrop}
@@ -6848,7 +6882,7 @@ useEffect(() => {
                     setDiseaseError("");
                   }}
                 >
-                  <option value="">Select crop</option>
+                  <option value="">{t.selectCrop}</option>
                   {diseaseCropOptions.map((cropName) => (
                     <option key={cropName} value={cropName}>
                       {cropName}
@@ -6858,7 +6892,7 @@ useEffect(() => {
               </div>
             </div>
 
-            {selectedCrop && !isRiceSelected && (
+            {selectedCrop && !isSupportedCrop && (
               <div
                 style={{
                   marginBottom: "16px",
@@ -6870,11 +6904,10 @@ useEffect(() => {
                   lineHeight: 1.5,
                 }}
               >
-                ℹ️ Currently, AYVAM AI&apos;s disease vision model is trained
-                for <strong>Rice</strong> leaf diseases.{" "}
-                <strong>{selectedCrop}</strong> is not yet supported by a
-                dedicated model and will not be misdiagnosed with the Rice
-                model.
+                ℹ️ AYVAM image screening currently supports{" "}
+                <strong>Rice, Cotton, and Chilli</strong>.{" "}
+                <strong>{selectedCrop}</strong> does not have a dedicated
+                model, so no other crop model will be used for it.
               </div>
             )}
 
@@ -6912,7 +6945,7 @@ useEffect(() => {
                       marginBottom: "7px",
                     }}
                   >
-                    {t.uploadImage}
+                    {diseaseLabels.upload}
                   </strong>
 
                   <span
@@ -7038,8 +7071,8 @@ useEffect(() => {
               }}
             >
               {isDiseaseAnalyzing
-                ? "🔄 Analyzing Crop..."
-                : "🔍 Analyze Crop"}
+                ? `🔄 ${diseaseLabels.analyzing}`
+                : `🔍 ${diseaseLabels.analyze}`}
             </button>
 
             <p
@@ -7050,9 +7083,7 @@ useEffect(() => {
                 lineHeight: 1.5,
               }}
             >
-              AI disease detection is an assistive tool.
-              Confirm important crop-treatment decisions
-              with a qualified agricultural expert.
+              {diseaseLabels.screeningNote}
             </p>
           </div>
 
@@ -7086,7 +7117,7 @@ useEffect(() => {
                     </div>
 
                     <h3>
-                      Your analysis will appear here
+                      {diseaseLabels.emptyTitle}
                     </h3>
 
                     <p
@@ -7098,9 +7129,7 @@ useEffect(() => {
                         lineHeight: 1.6,
                       }}
                     >
-                      Upload a clear crop image and click
-                      Analyze Crop to get an AI-assisted
-                      health assessment.
+                      {diseaseLabels.emptyText}
                     </p>
                   </div>
                 </div>
@@ -7127,7 +7156,7 @@ useEffect(() => {
                   </div>
 
                   <h3>
-                    Analyzing your crop...
+                    {diseaseLabels.analyzing}
                   </h3>
 
                   <p
@@ -7136,7 +7165,7 @@ useEffect(() => {
                       opacity: 0.7,
                     }}
                   >
-                    AYVAM AI is examining the uploaded image.
+                    {diseaseLabels.screeningNote}
                   </p>
                 </div>
               </div>
@@ -7146,7 +7175,7 @@ useEffect(() => {
               !isDiseaseAnalyzing && (
                 <div>
                   <p className="section-kicker">
-                    AI ANALYSIS
+                    {diseaseLabels.analysis}
                   </p>
 
                   <h3
@@ -7155,7 +7184,7 @@ useEffect(() => {
                       marginBottom: "18px",
                     }}
                   >
-                    🌱 Crop Health Result
+                    🌱 {diseaseLabels.result}
                   </h3>
 
                   <div
@@ -7190,7 +7219,7 @@ useEffect(() => {
                       {result.diseaseName ||
                         result.disease ||
                         result.name ||
-                        "Analysis completed"}
+                        diseaseLabels.result}
                     </strong>
 
                     {hasConfidence && (
@@ -7200,7 +7229,7 @@ useEffect(() => {
                           fontSize: "13px",
                         }}
                       >
-                        Confidence:{" "}
+                        {diseaseLabels.confidence}:{" "}
                         <strong>{formattedConfidence}</strong>
                       </div>
                     )}
@@ -7213,7 +7242,7 @@ useEffect(() => {
                           opacity: 0.7,
                         }}
                       >
-                        Model: {String(result.model)}
+                        {diseaseLabels.model}: {String(result.model)}
                       </div>
                     )}
                   </div>
@@ -7242,30 +7271,30 @@ useEffect(() => {
                   {[
                     [
                       "🔍",
-                      "Symptoms",
+                      diseaseLabels.symptoms,
                       result.symptoms,
                     ],
                     [
                       "🧩",
-                      "Possible Causes",
+                      diseaseLabels.causes,
                       result.causes ||
                         result.possibleCauses,
                     ],
                     [
                       "💡",
-                      "Recommended Actions",
+                      diseaseLabels.actions,
                       result.recommendedActions ||
                         result.actions ||
                         result.recommendations,
                     ],
                     [
                       "🛡️",
-                      "Prevention",
+                      diseaseLabels.prevention,
                       result.prevention,
                     ],
                     [
                       "⚠️",
-                      "Precautions",
+                      diseaseLabels.precautions,
                       result.precautions,
                     ],
                   ].map(
@@ -7986,7 +8015,7 @@ const renderWeatherPage = () => {
             </p>
             <h1>🌾 Daily Farm Report</h1>
             <p>
-              A farm-specific daily summary using your saved farm coordinates, live weather, crop information, and AI farming intelligence.
+              A farm-specific daily summary using your saved farm coordinates, live weather, crop information, and AYVAM's local farm rules.
             </p>
           </div>
         </div>
@@ -8741,7 +8770,7 @@ const renderWeatherPage = () => {
                 <p className="section-kicker">Safety</p>
                 <h3 style={{ marginTop: 0 }}>📝 Important Note</h3>
                 <p style={{ lineHeight: 1.7 }}>
-                  {intelligence.importantNote || "Weather and AI recommendations are advisory. Confirm important decisions with actual field conditions and local agricultural guidance."}
+                  {intelligence.importantNote || "Weather and farm recommendations are advisory. Confirm important decisions with actual field conditions and local agricultural guidance."}
                 </p>
               </div>
             </div>
@@ -8992,7 +9021,7 @@ const renderWeatherPage = () => {
                   <div className="stat-card">
                     <div style={{ fontSize: "25px" }}>🔔</div>
                     <strong>{alerts.length}</strong>
-                    <span>AI Alerts</span>
+                    <span>Farm Alerts</span>
                   </div>
 
                   <div className="stat-card">
@@ -9333,6 +9362,8 @@ const renderWeatherPage = () => {
       }
 
       setAuthFarmer(data.farmer);
+      setShowOnboarding(false);
+      localStorage.setItem("ayvam-onboarding-complete", "true");
       setShowAuthModal(false);
       setAuthUsername("");
       setAuthPassword("");
@@ -9486,9 +9517,8 @@ const renderWeatherPage = () => {
     if (authFarmer) {
       setShowAccountMenu((prev) => !prev);
     } else {
-      setAuthMode("login");
-      setAuthError("");
-      setShowAuthModal(true);
+      localStorage.removeItem("ayvam-onboarding-dismissed");
+      setShowOnboarding(true);
     }
   }}
   onKeyDown={(e) => {
@@ -9498,9 +9528,8 @@ const renderWeatherPage = () => {
       if (authFarmer) {
         setShowAccountMenu((prev) => !prev);
       } else {
-        setAuthMode("login");
-        setAuthError("");
-        setShowAuthModal(true);
+        localStorage.removeItem("ayvam-onboarding-dismissed");
+        setShowOnboarding(true);
       }
     }
 
@@ -10177,7 +10206,6 @@ const renderWeatherPage = () => {
                       {authError}
                     </div>
                   )}
-
                   <div className="modal-actions">
                     <button
                       type="button"
@@ -10212,7 +10240,9 @@ const renderWeatherPage = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        setAuthMode("register");
+                        setShowAuthModal(false);
+                        localStorage.removeItem("ayvam-onboarding-dismissed");
+                        setShowOnboarding(true);
                         setAuthError("");
                       }}
                       style={{
@@ -10276,6 +10306,40 @@ const renderWeatherPage = () => {
             </form>
           </div>
         </div>
+      )}
+      {showOnboarding && !authLoading && !authFarmer && (
+        <OnboardingWizard
+          languages={languageOptions}
+          initialLanguage={language}
+          darkMode={darkMode}
+          onLanguageChange={(nextLanguage) =>
+            setLanguage(nextLanguage as Language)
+          }
+          onComplete={(
+            farmer,
+            profile: OnboardingProfile
+          ) => {
+            setAuthFarmer(farmer);
+            setShowOnboarding(false);
+            setShowAuthModal(false);
+            setLanguage(profile.language as Language);
+            localStorage.setItem(
+              "ayvam-onboarding-profile",
+              JSON.stringify(profile)
+            );
+            localStorage.removeItem("ayvam-onboarding-dismissed");
+          }}
+          onExistingLogin={() => {
+            setShowOnboarding(false);
+            setAuthMode("login");
+            setAuthError("");
+            setShowAuthModal(true);
+          }}
+          onDismiss={() => {
+            localStorage.setItem("ayvam-onboarding-dismissed", "true");
+            setShowOnboarding(false);
+          }}
+        />
       )}
     </div>
   );

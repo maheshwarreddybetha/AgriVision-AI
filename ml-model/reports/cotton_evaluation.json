@@ -1,0 +1,146 @@
+{
+  "crop": "cotton",
+  "model": "cotton_mobilenetv2.keras",
+  "dataset": "Project-AgML/cotton_leaf_disease_classification_bangladesh_2",
+  "dataset_revision": "514e78b8fcbdaee97bd134c81d798c613fd8c556",
+  "dataset_config": "raw",
+  "license": "CC-BY-4.0",
+  "source": "SAR-CLD-2024: A Comprehensive Cotton Leaf Disease Dataset for Enhanced Detection and Classification",
+  "citation": "Bishshash et al., Data in Brief 57 (2024), 110913. Mendeley Data V2, doi:10.17632/b3jy2p6k8w.2.",
+  "split": {
+    "strategy": "stratified 80/20 split after exact-pixel duplicate removal",
+    "seed": 42,
+    "train_images": 1702,
+    "validation_images": 425,
+    "exact_duplicates_removed": 0,
+    "conflicting_duplicate_groups_removed": 5,
+    "images_in_conflicting_duplicate_groups_removed": 10,
+    "class_counts_before_split": {
+      "Bacterial Blight": 250,
+      "Curl Virus": 426,
+      "Healthy Leaf": 252,
+      "Herbicide Growth Damage": 280,
+      "Leaf Hopper Jassids": 225,
+      "Leaf Redding": 578,
+      "Leaf Variegation": 116
+    }
+  },
+  "metrics": {
+    "accuracy": 0.8776,
+    "macro_f1": 0.8801,
+    "per_class": {
+      "Bacterial Blight": {
+        "precision": 0.7302,
+        "recall": 0.92,
+        "f1": 0.8142,
+        "support": 50
+      },
+      "Curl Virus": {
+        "precision": 0.9367,
+        "recall": 0.8706,
+        "f1": 0.9024,
+        "support": 85
+      },
+      "Healthy Leaf": {
+        "precision": 0.8065,
+        "recall": 1.0,
+        "f1": 0.8929,
+        "support": 50
+      },
+      "Herbicide Growth Damage": {
+        "precision": 1.0,
+        "recall": 0.9107,
+        "f1": 0.9533,
+        "support": 56
+      },
+      "Leaf Hopper Jassids": {
+        "precision": 0.7451,
+        "recall": 0.8444,
+        "f1": 0.7917,
+        "support": 45
+      },
+      "Leaf Redding": {
+        "precision": 0.9588,
+        "recall": 0.8017,
+        "f1": 0.8732,
+        "support": 116
+      },
+      "Leaf Variegation": {
+        "precision": 0.9545,
+        "recall": 0.913,
+        "f1": 0.9333,
+        "support": 23
+      }
+    },
+    "confusion_matrix": [
+      [
+        46,
+        0,
+        1,
+        0,
+        2,
+        1,
+        0
+      ],
+      [
+        3,
+        74,
+        3,
+        0,
+        5,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        50,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        2,
+        51,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        4,
+        0,
+        38,
+        2,
+        0
+      ],
+      [
+        13,
+        2,
+        1,
+        0,
+        6,
+        93,
+        1
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        21
+      ]
+    ]
+  },
+  "limitations": [
+    "Validation uses a random split of the source dataset; it is not an independent field-trial evaluation.",
+    "The classifier only predicts among the listed dataset classes and has no out-of-distribution detector.",
+    "A high softmax score is not a calibrated probability or a laboratory diagnosis."
+  ]
+}

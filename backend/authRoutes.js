@@ -2,6 +2,12 @@
 const { promisify } = require("node:util");
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
+const firebaseAdmin = require("firebase-admin");
+const nodemailer = require("nodemailer");
+const {
+  createEmailOtpService,
+  isDevelopmentOtpEnabled,
+} = require("./emailOtp");
 
 const scrypt = promisify(crypto.scrypt);
 const db = new DatabaseSync(path.join(__dirname, "ayvam-auth.sqlite"));
@@ -33,7 +39,59 @@ db.exec(`
   ON farmer_sessions(expires_at);
 `);
 
+const farmerColumns = db.prepare("PRAGMA table_info(farmers)").all();
+if (!farmerColumns.some((column) => column.name === "firebase_uid")) {
+  db.exec("ALTER TABLE farmers ADD COLUMN firebase_uid TEXT");
+}
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS farmers_firebase_uid
+  ON farmers(firebase_uid)
+  WHERE firebase_uid IS NOT NULL;
+`);
+
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+let emailTransport;
+
+function getEmailTransport() {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!host || !Number.isInteger(port) || !user || !pass) {
+    return null;
+  }
+  if (!emailTransport) {
+    emailTransport = nodemailer.createTransport({
+      host,
+      port,
+      secure: process.env.SMTP_SECURE === "true" || port === 465,
+      auth: { user, pass },
+    });
+  }
+  return emailTransport;
+}
+
+const emailOtpService = createEmailOtpService({
+  deliver: async (email, code) => {
+    if (isDevEmailOtpEnabled()) {
+      const [localPart, domain] = email.split("@");
+      const maskedEmail = `${localPart.slice(0, 1)}***@${domain}`;
+      console.info(`[DEV ONLY] Email OTP for ${maskedEmail}: ${code}`);
+      return;
+    }
+    const transport = getEmailTransport();
+    if (!transport) {
+      throw new Error("Email delivery is not configured.");
+    }
+    await transport.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: email,
+      subject: "Your AYVAM AI verification code",
+      text: `Your AYVAM AI verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+      html: `<p>Your AYVAM AI verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p><p>It expires in 10 minutes. If you did not request this, you can ignore this email.</p>`,
+    });
+  },
+});
 
 function normalizeUsername(value) {
   return String(value || "").trim().toLowerCase();
@@ -41,6 +99,45 @@ function normalizeUsername(value) {
 
 function validUsername(value) {
   return /^[a-z0-9_]{3,24}$/.test(value);
+}
+
+function isDevEmailOtpEnabled() {
+  return isDevelopmentOtpEnabled(
+    process.env.NODE_ENV,
+    process.env.EMAIL_OTP_DEV_MODE
+  );
+}
+
+function getFirebaseAuth() {
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const hasApplicationCredentials =
+    Boolean(serviceAccountJson) ||
+    Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+  if (!hasApplicationCredentials) {
+    return null;
+  }
+
+  const existingApp = firebaseAdmin.apps.find(
+    (app) => app.name === "ayvam-auth"
+  );
+  if (existingApp) {
+    return firebaseAdmin.auth(existingApp);
+  }
+
+  const credential = serviceAccountJson
+    ? firebaseAdmin.credential.cert(JSON.parse(serviceAccountJson))
+    : firebaseAdmin.credential.applicationDefault();
+
+  const app = firebaseAdmin.initializeApp(
+    {
+      credential,
+      ...(process.env.FIREBASE_PROJECT_ID
+        ? { projectId: process.env.FIREBASE_PROJECT_ID }
+        : {}),
+    },
+    "ayvam-auth"
+  );
+  return firebaseAdmin.auth(app);
 }
 
 function suggestBase(name) {
@@ -170,6 +267,351 @@ module.exports = function registerAuthRoutes(app) {
       return res.status(400).json({ success: false, message: "Enter a name of 2–80 characters." });
     }
     return res.json({ success: true, username: availableUsername(name) });
+  });
+
+  app.post("/api/auth/check-username", (req, res) => {
+    const username = normalizeUsername(req.body?.username);
+    if (!validUsername(username)) {
+      return res.status(400).json({
+        success: false,
+        available: false,
+        message: "Use 3–24 lowercase letters, numbers or underscores.",
+      });
+    }
+
+    const existing = db.prepare(
+      "SELECT 1 FROM farmers WHERE username = ?"
+    ).get(username);
+    return res.json({ success: true, available: !existing });
+  });
+
+  app.post("/api/auth/email-otp/request", async (req, res) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid email address.",
+      });
+    }
+    if (!isDevEmailOtpEnabled() && !getEmailTransport()) {
+      return res.status(503).json({
+        success: false,
+        code: "EMAIL_OTP_NOT_CONFIGURED",
+        message: "Email verification is not configured on the server.",
+      });
+    }
+    if (db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(email)) {
+      return res.status(409).json({
+        success: false,
+        code: "EMAIL_ALREADY_REGISTERED",
+        message: "This email already has an account. Sign in with your AYVAM username and password.",
+      });
+    }
+
+    try {
+      const code = await emailOtpService.request(email, req.ip || "unknown");
+      return res.json({
+        success: true,
+        message: isDevEmailOtpEnabled()
+          ? "Development verification code written to the backend terminal."
+          : "Verification code sent. Check your email.",
+        ...(isDevEmailOtpEnabled() ? { developmentCode: code } : {}),
+      });
+    } catch (error) {
+      const status = error.code === "OTP_DELIVERY_FAILED" ? 502 : 429;
+      if (error.code === "OTP_DELIVERY_FAILED") {
+        console.error(
+          "Email OTP delivery failed:",
+          error.providerCode || "UNKNOWN"
+        );
+      }
+      return res.status(status).json({
+        success: false,
+        code: error.code || "EMAIL_OTP_FAILED",
+        message:
+          error.providerCode === "EAUTH"
+            ? "Email server rejected its credentials. Check SMTP_USER and SMTP_PASS in backend/.env."
+            : error.message || "Unable to send a verification email.",
+      });
+    }
+  });
+
+  app.post("/api/auth/email-otp/verify", (req, res) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const code = String(req.body?.code || "").trim();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid email address.",
+      });
+    }
+
+    try {
+      const verificationToken = emailOtpService.verify(email, code);
+      return res.json({ success: true, verificationToken });
+    } catch (error) {
+      return res.status(400).json({
+        success: false,
+        code: error.code || "EMAIL_OTP_INVALID",
+        message: error.message || "Unable to verify this code.",
+      });
+    }
+  });
+
+  app.post("/api/auth/email-register", async (req, res) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const verificationToken = String(req.body?.verificationToken || "");
+    const name = String(req.body?.name || "").trim();
+    const username = normalizeUsername(req.body?.username);
+    const password = String(req.body?.password || "");
+    const language = String(req.body?.language || "en").slice(0, 12);
+    const farmLocation = req.body?.farmLocation &&
+      typeof req.body.farmLocation === "object" &&
+      !Array.isArray(req.body.farmLocation)
+      ? req.body.farmLocation
+      : {};
+
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ success: false, message: "Enter a name between 2 and 80 characters." });
+    }
+    if (!validUsername(username)) {
+      return res.status(400).json({ success: false, message: "Choose a valid username." });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ success: false, message: "Password must be 8–128 characters." });
+    }
+    if (Object.keys(farmLocation).length > 20) {
+      return res.status(400).json({ success: false, message: "Farm location contains too many fields." });
+    }
+    if (db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(email)) {
+      return res.status(409).json({
+        success: false,
+        message: "This email already has an account. Sign in with your AYVAM username and password.",
+      });
+    }
+    if (db.prepare("SELECT 1 FROM farmers WHERE username = ?").get(username)) {
+      return res.status(409).json({ success: false, message: "That username is already taken." });
+    }
+    if (!emailOtpService.consumeTicket(verificationToken, email)) {
+      return res.status(401).json({
+        success: false,
+        message: "Verify your email address again before creating your account.",
+      });
+    }
+
+    try {
+      const salt = crypto.randomBytes(16).toString("hex");
+      const passwordHash = await hashPassword(password, salt);
+      const id = crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO farmers
+          (id, name, username, email, password_hash, password_salt,
+           language, farm_location)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        name,
+        username,
+        email,
+        passwordHash,
+        salt,
+        language,
+        JSON.stringify(farmLocation)
+      );
+      const farmer = farmerById.get(id);
+      const profile = await createSession(farmer, res);
+      return res.status(201).json({ success: true, farmer: profile });
+    } catch (error) {
+      if (String(error.message).includes("UNIQUE constraint failed")) {
+        return res.status(409).json({
+          success: false,
+          message: "That username or email is already registered.",
+        });
+      }
+      console.error("Email farmer registration failed:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to create the account right now.",
+      });
+    }
+  });
+
+  app.post("/api/auth/firebase-session", async (req, res) => {
+    let auth;
+    try {
+      auth = getFirebaseAuth();
+    } catch (error) {
+      console.error("Firebase Admin initialization failed:", error.message);
+      return res.status(503).json({
+        success: false,
+        code: "FIREBASE_ADMIN_NOT_CONFIGURED",
+        message: "Firebase authentication is not configured on the server.",
+      });
+    }
+
+    if (!auth) {
+      return res.status(503).json({
+        success: false,
+        code: "FIREBASE_ADMIN_NOT_CONFIGURED",
+        message: "Firebase authentication is not configured on the server.",
+      });
+    }
+
+    const idToken = String(req.body?.idToken || "");
+    if (!idToken || idToken.length > 12000) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid Firebase ID token is required.",
+      });
+    }
+
+    try {
+      const decoded = await auth.verifyIdToken(idToken, true);
+      const firebaseUid = String(decoded.uid || "");
+      const email = decoded.email
+        ? String(decoded.email).trim().toLowerCase()
+        : null;
+      const mobile = decoded.phone_number
+        ? String(decoded.phone_number).trim()
+        : null;
+      if (email && !mobile && decoded.email_verified !== true) {
+        return res.status(401).json({
+          success: false,
+          message: "Verify your email address with Google before continuing.",
+        });
+      }
+      if (!firebaseUid || (!email && !mobile)) {
+        return res.status(401).json({
+          success: false,
+          message: "Firebase account must have a verified email or phone number.",
+        });
+      }
+
+      let farmer = db.prepare(
+        "SELECT * FROM farmers WHERE firebase_uid = ?"
+      ).get(firebaseUid);
+      if (!farmer) {
+        farmer = email
+          ? db.prepare("SELECT * FROM farmers WHERE email = ?").get(email)
+          : null;
+      }
+      if (!farmer && mobile) {
+        farmer = db.prepare("SELECT * FROM farmers WHERE mobile = ?").get(mobile);
+      }
+
+      const requestedUsername = normalizeUsername(req.body?.username);
+      const language = String(req.body?.language || "en").slice(0, 12);
+      const farmLocation = req.body?.farmLocation &&
+        typeof req.body.farmLocation === "object" &&
+        !Array.isArray(req.body.farmLocation)
+        ? req.body.farmLocation
+        : {};
+      const requestedName = String(
+        req.body?.name || decoded.name || farmer?.name || "AYVAM Farmer"
+      ).trim();
+
+      if (requestedName.length < 2 || requestedName.length > 80) {
+        return res.status(400).json({
+          success: false,
+          message: "Enter a name between 2 and 80 characters.",
+        });
+      }
+      if (Object.keys(farmLocation).length > 20) {
+        return res.status(400).json({
+          success: false,
+          message: "Farm location contains too many fields.",
+        });
+      }
+
+      if (farmer?.firebase_uid && farmer.firebase_uid !== firebaseUid) {
+        return res.status(409).json({
+          success: false,
+          message: "This account is already linked to another Firebase identity.",
+        });
+      }
+
+      if (farmer) {
+        db.prepare(`
+          UPDATE farmers
+          SET firebase_uid = ?, name = ?, language = ?, farm_location = ?,
+              email = COALESCE(email, ?), mobile = COALESCE(mobile, ?)
+          WHERE id = ?
+        `).run(
+          firebaseUid,
+          requestedName,
+          language,
+          JSON.stringify(farmLocation),
+          email,
+          mobile,
+          farmer.id
+        );
+        farmer = db.prepare("SELECT * FROM farmers WHERE id = ?").get(farmer.id);
+      } else {
+        if (!validUsername(requestedUsername)) {
+          return res.status(400).json({
+            success: false,
+            message: "Choose a valid username before finishing setup.",
+          });
+        }
+        const salt = crypto.randomBytes(16).toString("hex");
+        const password = String(req.body?.password || "");
+        if (password.length < 8 || password.length > 128) {
+          return res.status(400).json({
+            success: false,
+            message: "Set a password of 8–128 characters for future username sign-in.",
+          });
+        }
+        const passwordHash = await hashPassword(password, salt);
+        const id = crypto.randomUUID();
+        db.prepare(`
+          INSERT INTO farmers
+            (id, name, username, email, mobile, password_hash, password_salt,
+             language, farm_location, firebase_uid)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          requestedName,
+          requestedUsername,
+          email,
+          mobile,
+          passwordHash,
+          salt,
+          language,
+          JSON.stringify(farmLocation),
+          firebaseUid
+        );
+        farmer = db.prepare("SELECT * FROM farmers WHERE id = ?").get(id);
+      }
+
+      const profile = await createSession(farmer, res);
+      return res.json({ success: true, farmer: profile });
+    } catch (error) {
+      if (String(error.message).includes("UNIQUE constraint failed")) {
+        return res.status(409).json({
+          success: false,
+          message: "That username or contact method is already registered.",
+        });
+      }
+      if (
+        error.code === "auth/argument-error" ||
+        error.code === "auth/id-token-expired" ||
+        error.code === "auth/id-token-revoked" ||
+        error.code === "auth/invalid-id-token"
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: "Firebase sign-in expired. Please sign in again.",
+        });
+      }
+      console.error("Firebase farmer sign-in failed:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to complete sign-in right now.",
+      });
+    }
   });
 
   app.post("/api/auth/register", async (req, res) => {
