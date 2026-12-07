@@ -285,7 +285,7 @@ module.exports = function registerAuthRoutes(app) {
     return res.json({ success: true, available: !existing });
   });
 
-  app.post("/api/auth/email-otp/request", async (req, res) => {
+  const sendEmailOtp = async (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({
@@ -334,9 +334,14 @@ module.exports = function registerAuthRoutes(app) {
             : error.message || "Unable to send a verification email.",
       });
     }
-  });
+  };
+  [
+    "/api/auth/email-otp/request",
+    "/api/auth/send-email-otp",
+    "/api/send-email-otp",
+  ].forEach((route) => app.post(route, sendEmailOtp));
 
-  app.post("/api/auth/email-otp/verify", (req, res) => {
+  const verifyEmailOtp = (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     const code = String(req.body?.code || "").trim();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -356,9 +361,14 @@ module.exports = function registerAuthRoutes(app) {
         message: error.message || "Unable to verify this code.",
       });
     }
-  });
+  };
+  [
+    "/api/auth/email-otp/verify",
+    "/api/auth/verify-email-otp",
+    "/api/verify-email-otp",
+  ].forEach((route) => app.post(route, verifyEmailOtp));
 
-  app.post("/api/auth/email-register", async (req, res) => {
+  const registerWithEmail = async (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     const verificationToken = String(req.body?.verificationToken || "");
     const name = String(req.body?.name || "").trim();
@@ -437,7 +447,11 @@ module.exports = function registerAuthRoutes(app) {
         message: "Unable to create the account right now.",
       });
     }
-  });
+  };
+  [
+    "/api/auth/email-register",
+    "/api/auth/signup",
+  ].forEach((route) => app.post(route, registerWithEmail));
 
   app.post("/api/auth/firebase-session", async (req, res) => {
     let auth;

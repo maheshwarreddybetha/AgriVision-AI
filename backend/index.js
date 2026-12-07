@@ -119,6 +119,14 @@ app.use(cors({
 }));
 app.use(express.json());
 
+const backendStatus = {
+  success: true,
+  message: "AYVAM AI Backend is running",
+};
+
+app.get("/", (_req, res) => res.json(backendStatus));
+app.get("/api/health", (_req, res) => res.json(backendStatus));
+
 // ======================================================
 // IN-MEMORY RATE LIMITER FOR EXPENSIVE AI / ML ROUTES
 // ======================================================
@@ -185,10 +193,14 @@ const aiEndpointRateLimiter = createRateLimiter({
 // AYVAM AI farmer authentication routes
 const requireFarmer = require("./authRoutes")(app);
 require("./locationRoutes")(app);
-require("./routes/whatsappRoutes")(app, { requireFarmer });
-require("./routes/diseaseOfflineRoutes")(app, { requireFarmer });
-require("./routes/schemeRoutes")(app, { requireFarmer });
-require("./routes/storeRoutes")(app, { requireFarmer });
+require("./routes/whatsappRoutes").registerWhatsAppRoutes(app, {
+  requireFarmer,
+});
+require("./routes/diseaseOfflineRoutes").registerDiseaseOfflineRoutes(app, {
+  requireFarmer,
+});
+require("./routes/schemeRoutes").registerSchemeRoutes(app, { requireFarmer });
+require("./routes/storeRoutes").registerStoreRoutes(app, { requireFarmer });
 
 // ======================================================
 // LANGUAGE DATABASE
