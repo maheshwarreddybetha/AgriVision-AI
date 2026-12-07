@@ -728,24 +728,20 @@ export default function OnboardingWizard({
                 Secure sign-in
               </p>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
-                Choose how to continue
+                {isFirebaseConfigured
+                  ? "Choose how to continue"
+                  : "Verify your email"}
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                Verify your email or phone before creating a new account.
+                {isFirebaseConfigured
+                  ? "Verify your email or phone before creating a new account."
+                  : "Use a one-time email code to verify your account and continue."}
               </p>
 
-              {!isFirebaseConfigured && (
-                <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                  Google and phone OTP need Firebase web settings. Configure the
-                  <code className="mx-1 rounded bg-amber-100 px-1 dark:bg-amber-900">
-                    VITE_FIREBASE_*
-                  </code>
-                  values from <code>website/.env.example</code>, then restart the app.
-                  Email OTP is available when backend email delivery is configured.
-                </div>
-              )}
-
-              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div
+                className="mt-6 grid gap-4 sm:grid-cols-2"
+                hidden={!isFirebaseConfigured}
+              >
                 <button
                   type="button"
                   disabled={isSubmitting || !isFirebaseConfigured}
@@ -839,15 +835,24 @@ export default function OnboardingWizard({
                   )}
                 </div>
               </div>
-              <p className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400">
+              <p
+                className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400"
+                hidden={!isFirebaseConfigured}
+              >
                 Phone sign-in may send an SMS and incur carrier charges.
               </p>
-              <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+              <div
+                className={`rounded-2xl border bg-white p-5 dark:bg-slate-900 ${
+                  isFirebaseConfigured
+                    ? "mt-5 border-slate-200 dark:border-slate-700"
+                    : "mx-auto mt-6 max-w-xl border-emerald-200 shadow-sm dark:border-emerald-900"
+                }`}
+              >
                 <label
                   htmlFor="ayvam-onboarding-email"
                   className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
                 >
-                  Verify with email
+                  {isFirebaseConfigured ? "Verify with email" : "Email address"}
                 </label>
                 <input
                   id="ayvam-onboarding-email"
