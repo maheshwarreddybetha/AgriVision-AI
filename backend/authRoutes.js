@@ -4,6 +4,7 @@ const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
 const firebaseAdmin = require("firebase-admin");
 const nodemailer = require("nodemailer");
+const { createResendEmailDelivery } = require("./emailDelivery");
 const {
   createEmailOtpService,
   isDevelopmentOtpEnabled,
@@ -51,6 +52,10 @@ db.exec(`
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 let emailTransport;
+const resendEmailDelivery = createResendEmailDelivery({
+  apiKey: process.env.RESEND_API_KEY,
+  from: process.env.RESEND_FROM,
+});
 
 function getEmailTransport() {
   const host = process.env.SMTP_HOST;
@@ -77,6 +82,10 @@ const emailOtpService = createEmailOtpService({
       const [localPart, domain] = email.split("@");
       const maskedEmail = `${localPart.slice(0, 1)}***@${domain}`;
       console.info(`[DEV ONLY] Email OTP for ${maskedEmail}: ${code}`);
+      return;
+    }
+    if (resendEmailDelivery) {
+      await resendEmailDelivery(email, code);
       return;
     }
     const transport = getEmailTransport();
@@ -285,6 +294,9 @@ module.exports = function registerAuthRoutes(app) {
     return res.json({ success: true, available: !existing });
   });
 
+  const isEmailDeliveryConfigured = () =>
+    Boolean(resendEmailDelivery || getEmailTransport());
+
   const sendEmailOtp = async (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -293,11 +305,12 @@ module.exports = function registerAuthRoutes(app) {
         message: "Enter a valid email address.",
       });
     }
-    if (!isDevEmailOtpEnabled() && !getEmailTransport()) {
+    if (!isDevEmailOtpEnabled() && !isEmailDeliveryConfigured()) {
       return res.status(503).json({
         success: false,
         code: "EMAIL_OTP_NOT_CONFIGURED",
-        message: "Email verification is not configured on the server.",
+        message:
+          "Email verification is not configured. Set RESEND_API_KEY and RESEND_FROM, or configure SMTP delivery, on the backend.",
       });
     }
     if (db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(email)) {
