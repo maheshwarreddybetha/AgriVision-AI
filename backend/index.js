@@ -187,6 +187,8 @@ const requireFarmer = require("./authRoutes")(app);
 require("./locationRoutes")(app);
 require("./routes/whatsappRoutes")(app, { requireFarmer });
 require("./routes/diseaseOfflineRoutes")(app, { requireFarmer });
+require("./routes/schemeRoutes")(app, { requireFarmer });
+require("./routes/storeRoutes")(app, { requireFarmer });
 
 // ======================================================
 // LANGUAGE DATABASE

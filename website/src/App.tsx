@@ -6,6 +6,13 @@ import OnboardingWizard, {
 } from "./OnboardingWizard";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
+import FertilizerStore from "./components/FertilizerStore";
+import SchemesDirectory from "./components/SchemesDirectory";
+import {
+  createClientId,
+  type StoreRecommendation,
+  type StoreRecommendationItem,
+} from "./storeUtils";
 import {
   getDiseaseLabels,
   localizeDiseaseResult,
@@ -79,6 +86,18 @@ type Farm = {
   irrigation: string;
   plantingDate: string;
   soilType: string;
+};
+
+type FertilizerGuideItem = {
+  fertilizer?: string;
+  name?: string;
+  purpose?: string;
+  nutrients?: string;
+  applicationMethod?: string;
+  applicationRate?: string;
+  dosage?: string;
+  timing?: string;
+  generalGuidance?: string;
 };
 
 type ChatMessage = {
@@ -3625,6 +3644,10 @@ function App() {
     useState<AuthFarmer | null>(null);
       const [isOnline, setIsOnline] = useState(() => navigator.onLine);
       const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [storeRecommendation, setStoreRecommendation] =
+    useState<StoreRecommendation | null>(null);
+  const [preparingStoreRecommendation, setPreparingStoreRecommendation] =
+    useState("");
 
   useEffect(() => {
     let active = true;
@@ -4204,6 +4227,16 @@ function App() {
       icon: "🧪",
     },
     {
+      name: "Government Schemes",
+      label: "Government Schemes",
+      icon: "🏛️",
+    },
+    {
+      name: "Agri Store",
+      label: "Agri Store",
+      icon: "🛒",
+    },
+    {
       name: "Smart Alerts",
       label: t.alerts,
       icon: "🔔",
@@ -4694,6 +4727,91 @@ useEffect(() => {
     question: string
   ) => {
     setChatMessage(question);
+  };
+
+  const openStoreWithRecommendation = (
+    crop: string,
+    area: number | undefined,
+    items: StoreRecommendationItem[]
+  ) => {
+    setStoreRecommendation({
+      id: createClientId(),
+      crop,
+      area,
+      items,
+    });
+    setActivePage("Agri Store");
+  };
+
+  const prepareRecommendedFertilizerOrder = async (
+    crop: string,
+    farm: Farm | null
+  ) => {
+    if (!farm) {
+      setActivePage("My Farms");
+      setCropAIError("Select or add a farm before preparing fertilizer quantities.");
+      return;
+    }
+    setPreparingStoreRecommendation(crop);
+    setCropAIError("");
+    try {
+      const response = await fetch(buildApiUrl("/api/fertilizer-guide"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          crop,
+          growthStage: fertilizerGrowthStage,
+          soilN: cropAISoilN || soilN,
+          soilP: cropAISoilP || soilP,
+          soilK: cropAISoilK || soilK,
+          farmArea: farm.area,
+          irrigation: farm.irrigation || fertilizerIrrigation,
+          preference: "Both",
+          farmContext: farm,
+          language,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.result) {
+        throw new Error(data.message || "Unable to prepare a fertilizer plan.");
+      }
+
+      const result = data.result as {
+        crop?: string;
+        organic?: Array<Record<string, unknown>>;
+        inorganic?: Array<Record<string, unknown>>;
+      };
+      setFertilizerCrop(crop);
+      setFertilizerFarmId(farm.id);
+      setFertilizerResult(result);
+      const recommendations = [...(result.organic || []), ...(result.inorganic || [])]
+        .map((item) => ({
+          name: String(item.fertilizer || item.name || "").trim(),
+          dosage: String(
+            item.applicationMethod ||
+              item.applicationRate ||
+              item.dosage ||
+              "Dose not specified; confirm the product label and local advice."
+          ).trim(),
+        }))
+        .filter((item) => item.name);
+      if (!recommendations.length) {
+        setFertilizerError("The fertilizer guide returned no purchasable product recommendations. Review the guide before selecting inputs.");
+        setActivePage("Fertilizer Guide");
+        return;
+      }
+      openStoreWithRecommendation(crop, farm.area, recommendations);
+    } catch (error) {
+      console.error("Could not prepare recommended fertilizer order:", error);
+      setCropAIError(
+        formatBackendError(
+          error,
+          "Unable to prepare the fertilizer order. Please try the Fertilizer Guide."
+        )
+      );
+    } finally {
+      setPreparingStoreRecommendation("");
+    }
   };
 
   const renderDashboard = () => (
@@ -6270,6 +6388,28 @@ useEffect(() => {
                               </ol>
                             </div>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void prepareRecommendedFertilizerOrder(
+                                String(item.cropName || ""),
+                                selectedFarm
+                              )
+                            }
+                            disabled={
+                              !selectedFarm ||
+                              preparingStoreRecommendation === item.cropName
+                            }
+                            className="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {preparingStoreRecommendation === item.cropName
+                              ? "Preparing crop-specific dosage…"
+                              : "🛒 Order Recommended Fertilizer"}
+                          </button>
+                          <p className="mt-2 text-xs opacity-70">
+                            Generates a crop-specific fertilizer guide first, then pre-fills matching products and exact dose notes for review.
+                          </p>
                         </div>
                       );
                     })}
@@ -6336,10 +6476,10 @@ useEffect(() => {
       (farms.length === 1 ? farms[0] : null);
 
     const result = fertilizerResult || {};
-    const organic = Array.isArray(result.organic)
+    const organic: FertilizerGuideItem[] = Array.isArray(result.organic)
       ? result.organic
       : [];
-    const inorganic = Array.isArray(result.inorganic)
+    const inorganic: FertilizerGuideItem[] = Array.isArray(result.inorganic)
       ? result.inorganic
       : [];
     const precautions = Array.isArray(result.precautions)
@@ -6625,6 +6765,35 @@ useEffect(() => {
                 Reset
               </button>
             )}
+            {fertilizerResult && (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => {
+                  const recommendations: StoreRecommendationItem[] = [
+                    ...organic,
+                    ...inorganic,
+                  ]
+                    .map((item) => ({
+                      name: String(item.fertilizer || item.name || "").trim(),
+                      dosage: String(
+                        item.applicationMethod ||
+                          item.applicationRate ||
+                          item.dosage ||
+                          "Dose not specified; confirm product label and local advice."
+                      ).trim(),
+                    }))
+                    .filter((item) => item.name);
+                  openStoreWithRecommendation(
+                    String(result.crop || fertilizerCrop),
+                    selectedFarm?.area,
+                    recommendations
+                  );
+                }}
+              >
+                🛒 Order Recommended Fertilizer
+              </button>
+            )}
           </div>
         </div>
 
@@ -6680,7 +6849,7 @@ useEffect(() => {
                       No specific organic recommendation was returned.
                     </p>
                   ) : (
-                    organic.map((item: any, index: number) => (
+                    organic.map((item, index) => (
                       <div
                         key={index}
                         style={{
@@ -6716,7 +6885,7 @@ useEffect(() => {
                       No specific inorganic recommendation was returned.
                     </p>
                   ) : (
-                    inorganic.map((item: any, index: number) => (
+                    inorganic.map((item, index) => (
                       <div
                         key={index}
                         style={{
@@ -9965,6 +10134,39 @@ const renderWeatherPage = () => {
           {activePage ===
             "Fertilizer Guide" &&
             renderFertilizerGuide()}
+
+          {activePage === "Government Schemes" && (
+            <SchemesDirectory
+              key={authFarmer?.id || "guest"}
+              farmerId={authFarmer?.id || null}
+              farmerLocation={authFarmer?.farmLocation || {}}
+              farms={farms}
+              darkMode={darkMode}
+              onAskAI={(question) => {
+                setChatMessage(question);
+                setActivePage("AI Assistant");
+              }}
+              onSignIn={() => {
+                localStorage.removeItem("ayvam-onboarding-dismissed");
+                setShowOnboarding(true);
+              }}
+            />
+          )}
+
+          {activePage === "Agri Store" && (
+            <FertilizerStore
+              key={authFarmer?.id || "guest"}
+              farmerId={authFarmer?.id || null}
+              farmerLocation={authFarmer?.farmLocation || {}}
+              farms={farms}
+              recommendation={storeRecommendation}
+              onClearRecommendation={() => setStoreRecommendation(null)}
+              onSignIn={() => {
+                localStorage.removeItem("ayvam-onboarding-dismissed");
+                setShowOnboarding(true);
+              }}
+            />
+          )}
 
           {activePage ===
             "Smart Alerts" &&
