@@ -13,3 +13,7 @@ The onboarding wizard supports email OTP for new accounts, Firebase Authenticati
 4. Deploy the website and backend with credentialed API requests enabled. Phone OTP requires Firebase's reCAPTCHA flow and may incur carrier charges.
 
 Farm location choices come from the `india-pincode-lookup` postal directory, so some mandal/village names and administrative boundaries may differ from current local usage. GPS lookup sends coordinates to OpenStreetMap Nominatim; users can instead select each location manually.
+
+## WhatsApp farm alerts
+
+The authenticated **WhatsApp Alerts** settings save opt-in status, an E.164 phone number, alert categories, and frequency in the backend SQLite database. To send real messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_WHATSAPP_NUMBER` in the backend environment. In local development, leaving Twilio credentials unset enables mock delivery; test messages are logged in the backend terminal and identified as mock in the UI. Mock delivery is disabled in production, where missing Twilio credentials return a configuration error. The test-message button sends only after the user has enabled alerts and saved consent.

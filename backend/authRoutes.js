@@ -758,4 +758,6 @@ module.exports = function registerAuthRoutes(app) {
       return res.status(500).json({ success: false, message: "Unable to save your profile." });
     }
   });
+
+  return requireFarmer;
 };

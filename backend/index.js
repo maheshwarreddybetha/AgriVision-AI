@@ -183,8 +183,9 @@ const aiEndpointRateLimiter = createRateLimiter({
 });
 
 // AYVAM AI farmer authentication routes
-require("./authRoutes")(app);
+const requireFarmer = require("./authRoutes")(app);
 require("./locationRoutes")(app);
+require("./routes/whatsappRoutes")(app, { requireFarmer });
 
 // ======================================================
 // LANGUAGE DATABASE

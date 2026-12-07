@@ -4,6 +4,7 @@ import { buildApiUrl, formatBackendError } from "./api";
 import OnboardingWizard, {
   type OnboardingProfile,
 } from "./OnboardingWizard";
+import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import {
   getDiseaseLabels,
   localizeDiseaseResult,
@@ -4155,6 +4156,11 @@ function App() {
       name: "Smart Alerts",
       label: t.alerts,
       icon: "🔔",
+    },
+    {
+      name: "WhatsApp Alerts",
+      label: "WhatsApp Alerts",
+      icon: "💬",
     },
     {
       name: "Daily Farm Report",
@@ -9408,11 +9414,14 @@ const renderWeatherPage = () => {
                   ? "menu-item active"
                   : "menu-item"
               }
-              onClick={() =>
-                setActivePage(
-                  item.name
-                )
-              }
+              onClick={() => {
+                if (item.name === "WhatsApp Alerts" && !authFarmer) {
+                  localStorage.removeItem("ayvam-onboarding-dismissed");
+                  setShowOnboarding(true);
+                  return;
+                }
+                setActivePage(item.name);
+              }}
             >
               <span className="menu-icon">
                 {item.icon}
@@ -9668,6 +9677,14 @@ const renderWeatherPage = () => {
           {activePage ===
             "Farm Intelligence" &&
             renderFarmIntelligence()}
+
+          {activePage === "WhatsApp Alerts" && authFarmer && (
+            <WhatsAppAlertsModal
+              farmerId={authFarmer.id}
+              darkMode={darkMode}
+              onClose={() => setActivePage("Dashboard")}
+            />
+          )}
         </div>
       </main>
 
