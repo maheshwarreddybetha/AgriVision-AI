@@ -17,3 +17,15 @@ Farm location choices come from the `india-pincode-lookup` postal directory, so 
 ## WhatsApp farm alerts
 
 The authenticated **WhatsApp Alerts** settings save opt-in status, an E.164 phone number, alert categories, and frequency in the backend SQLite database. To send real messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_WHATSAPP_NUMBER` in the backend environment. In local development, leaving Twilio credentials unset enables mock delivery; test messages are logged in the backend terminal and identified as mock in the UI. Mock delivery is disabled in production, where missing Twilio credentials return a configuration error. The test-message button sends only after the user has enabled alerts and saved consent.
+
+## Offline crop disease screening
+
+The mobile app and web app can use the on-device Rice, Cotton, and Chilli classifiers without a backend connection. Convert the deployed Keras models with the model environment:
+
+```powershell
+.\ml-model\venv\Scripts\python.exe .\ml-model\convert_to_tflite.py
+```
+
+The converter verifies each model’s image shape, class labels, and a TFLite smoke inference, then writes quantized `.tflite` files and a manifest under `website/public/models/`. The website build copies the LiteRT.js WASM runtime into `public/litert-wasm/`; for Android, build the website and run `npx cap copy android` from `website` so Capacitor copies these assets into the native app. Production web installs cache the models and WASM runtime with the service worker for subsequent offline visits. Offline logs contain diagnosis metadata only (no image or audio), remain in local storage until authenticated sync succeeds, and are idempotently stored by the backend.
+
+Regional symptom matching supports English (India), Telugu, Hindi, and Tamil. Browser speech recognition availability and offline support depend on the browser/operating system; the transcript can always be entered manually. Image confidence is not calibrated, and combined image/symptom scores are advisory screening signals only.

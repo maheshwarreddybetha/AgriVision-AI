@@ -1,0 +1,214 @@
+export type SupportedCrop = "rice" | "cotton" | "chilli";
+export type SymptomId =
+  | "yellowing"
+  | "brown-spots"
+  | "wilting"
+  | "rust-like"
+  | "stem-lesions";
+
+type SymptomRule = {
+  id: SymptomId;
+  label: string;
+  phrases: string[];
+  candidates: Record<SupportedCrop, string[]>;
+};
+
+const symptomRules: SymptomRule[] = [
+  {
+    id: "yellowing",
+    label: "Yellowing leaves",
+    phrases: [
+      "yellowing",
+      "yellow leaves",
+      "leaves turning yellow",
+      "పసుపు ఆకులు",
+      "ఆకులు పసుపు",
+      "पीली पत्तियां",
+      "पत्तियाँ पीली",
+      "पीले पत्ते",
+      "மஞ்சள் இலைகள்",
+      "இலைகள் மஞ்சளாக",
+    ],
+    candidates: {
+      rice: ["Tungro"],
+      cotton: ["Curl Virus", "Leaf Redding", "Leaf Variegation"],
+      chilli: ["nutritional"],
+    },
+  },
+  {
+    id: "brown-spots",
+    label: "Brown spots",
+    phrases: [
+      "brown spots",
+      "brown patches",
+      "leaf spots",
+      "గోధుమ మచ్చలు",
+      "గోధుమ రంగు మచ్చలు",
+      "भूरे धब्बे",
+      "भूरा धब्बा",
+      "பழுப்பு புள்ளிகள்",
+      "பழுப்பு தழும்புகள்",
+    ],
+    candidates: {
+      rice: ["Brownspot", "Blast"],
+      cotton: ["Bacterial Blight"],
+      chilli: ["cercospora"],
+    },
+  },
+  {
+    id: "wilting",
+    label: "Wilting",
+    phrases: [
+      "wilting",
+      "wilt",
+      "drooping leaves",
+      "వాడిపోవడం",
+      "వాడిపోయాయి",
+      "मुरझाना",
+      "मुरझा रहा",
+      "வாடுதல்",
+      "வாடிய இலைகள்",
+    ],
+    candidates: {
+      rice: ["Tungro"],
+      cotton: ["Bacterial Blight", "Curl Virus"],
+      chilli: ["nutritional"],
+    },
+  },
+  {
+    id: "rust-like",
+    label: "Rust-like symptoms",
+    phrases: [
+      "rust",
+      "orange pustules",
+      "తుప్పు",
+      "रतुआ",
+      "துரு",
+    ],
+    candidates: {
+      rice: [],
+      cotton: ["Leaf Redding"],
+      chilli: [],
+    },
+  },
+  {
+    id: "stem-lesions",
+    label: "Stem lesions",
+    phrases: [
+      "stem lesions",
+      "lesions on stem",
+      "stem spots",
+      "కాండం గాయాలు",
+      "కాండంపై మచ్చలు",
+      "तने के घाव",
+      "तने पर धब्बे",
+      "தண்டு காயங்கள்",
+      "தண்டில் புள்ளிகள்",
+    ],
+    candidates: {
+      rice: ["Blast"],
+      cotton: ["Bacterial Blight"],
+      chilli: ["cercospora"],
+    },
+  },
+];
+
+export type ParsedSymptoms = {
+  matchedSymptoms: SymptomId[];
+  symptomLabels: string[];
+  candidateDiseases: string[];
+  symptomMatchScore: number | null;
+};
+
+function normalizeText(value: string) {
+  return value
+    .toLocaleLowerCase()
+    .replace(/[.,!?;:()[\]{}]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function parseCropSymptoms(
+  transcript: string,
+  crop: SupportedCrop,
+  predictedDisease?: string
+): ParsedSymptoms {
+  const normalizedTranscript = normalizeText(transcript);
+  const matchedRules = symptomRules.filter((rule) =>
+    rule.phrases.some((phrase) =>
+      normalizedTranscript.includes(normalizeText(phrase))
+    )
+  );
+  const candidateDiseases = Array.from(
+    new Set(matchedRules.flatMap((rule) => rule.candidates[crop]))
+  );
+  let symptomMatchScore: number | null = null;
+  if (matchedRules.length > 0) {
+    const disease = normalizeText(predictedDisease || "");
+    const predictionMatches =
+      disease.length > 0 &&
+      candidateDiseases.some((candidate) =>
+        disease.includes(normalizeText(candidate))
+      );
+    symptomMatchScore = predictionMatches ? 85 : 30;
+  }
+
+  return {
+    matchedSymptoms: matchedRules.map((rule) => rule.id),
+    symptomLabels: matchedRules.map((rule) => rule.label),
+    candidateDiseases,
+    symptomMatchScore,
+  };
+}
+
+export function combineInferenceConfidence(
+  imageConfidence: number,
+  symptomMatchScore: number | null
+) {
+  const imageScore = Math.min(100, Math.max(0, imageConfidence));
+  if (symptomMatchScore === null) return imageScore;
+  const symptomScore = Math.min(100, Math.max(0, symptomMatchScore));
+  return Math.round((imageScore * 0.7 + symptomScore * 0.3) * 100) / 100;
+}
+
+export function shouldPromptVoiceDiagnosis(
+  imageConfidence: number,
+  lightingPoor: boolean
+) {
+  return lightingPoor || imageConfidence < 70;
+}
+
+export async function inspectImageLighting(file: Blob) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Unable to inspect crop image lighting.");
+    context.drawImage(image, 0, 0, 64, 64);
+    const pixels = context.getImageData(0, 0, 64, 64).data;
+    let totalBrightness = 0;
+    let squaredBrightness = 0;
+    const pixelCount = pixels.length / 4;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const brightness =
+        0.2126 * pixels[index] +
+        0.7152 * pixels[index + 1] +
+        0.0722 * pixels[index + 2];
+      totalBrightness += brightness;
+      squaredBrightness += brightness * brightness;
+    }
+    const mean = totalBrightness / pixelCount;
+    const variance = Math.max(
+      0,
+      squaredBrightness / pixelCount - mean * mean
+    );
+    return mean < 35 || mean > 225 || Math.sqrt(variance) < 18;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

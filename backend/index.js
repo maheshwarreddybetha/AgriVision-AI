@@ -186,6 +186,7 @@ const aiEndpointRateLimiter = createRateLimiter({
 const requireFarmer = require("./authRoutes")(app);
 require("./locationRoutes")(app);
 require("./routes/whatsappRoutes")(app, { requireFarmer });
+require("./routes/diseaseOfflineRoutes")(app, { requireFarmer });
 
 // ======================================================
 // LANGUAGE DATABASE

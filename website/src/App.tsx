@@ -5,10 +5,18 @@ import OnboardingWizard, {
   type OnboardingProfile,
 } from "./OnboardingWizard";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
+import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
 import {
   getDiseaseLabels,
   localizeDiseaseResult,
 } from "./diseaseLocalization";
+import {
+  combineInferenceConfidence,
+  inspectImageLighting,
+  parseCropSymptoms,
+  shouldPromptVoiceDiagnosis,
+  type SupportedCrop,
+} from "./diseaseDiagnosis";
 import "./App.css";
 import "./dark-theme.css";
 
@@ -36,6 +44,14 @@ type Language =
   | "ta"
   | "te"
   | "ur";
+
+function getSupportedDiseaseCrop(cropName: string): SupportedCrop | null {
+  const normalized = cropName.trim().toLowerCase();
+  if (normalized === "rice" || normalized === "paddy") return "rice";
+  if (normalized === "cotton") return "cotton";
+  if (normalized === "chilli" || normalized === "chili") return "chilli";
+  return null;
+}
 
 type AuthFarmer = {
   id: string;
@@ -3607,6 +3623,38 @@ function App() {
       // AYVAM AI authentication
   const [authFarmer, setAuthFarmer] =
     useState<AuthFarmer | null>(null);
+      const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+      const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const syncQueuedLogs = async () => {
+      try {
+        const offline = await import("./offlineDisease");
+        if (!active) return;
+        await offline.syncOfflineDiagnosisLogs();
+        if (active) {
+          setOfflineQueueCount(offline.getQueuedOfflineDiagnosisCount());
+        }
+      } catch (error) {
+        console.error("Offline disease sync initialization failed:", error);
+      }
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncQueuedLogs();
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    void syncQueuedLogs();
+    return () => {
+      active = false;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [authFarmer?.id]);
 
   const [authLoading, setAuthLoading] =
     useState(true);
@@ -3797,6 +3845,9 @@ function App() {
 
   const [diseaseError, setDiseaseError] =
     useState("");
+
+  const [isVoiceDiagnosisOpen, setIsVoiceDiagnosisOpen] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
 
   // Crop AI state
   const [cropAIFarmId, setCropAIFarmId] =
@@ -5161,9 +5212,57 @@ useEffect(() => {
     setDiseaseImage(file);
     setDiseaseError("");
     setDiseaseResult(null);
+    setVoiceTranscript("");
 
     const previewUrl = URL.createObjectURL(file);
     setDiseaseImagePreview(previewUrl);
+  };
+
+  const applyVoiceSymptoms = (transcript: string) => {
+    setVoiceTranscript(transcript);
+    const crop = getSupportedDiseaseCrop(
+      diseaseCrop ||
+        farms.find((farm) => farm.id === diseaseFarmId)?.crop ||
+        (farms.length === 1 ? farms[0].crop : "")
+    );
+    if (!crop) return;
+
+    setDiseaseResult((current: Record<string, unknown> | null) => {
+      if (!current) return current;
+      const prediction = String(
+        current.diseaseName || current.disease || current.name || ""
+      );
+      const parsed = parseCropSymptoms(transcript, crop, prediction);
+      const rawConfidence = Number(
+        current.imageConfidence ?? current.confidence ?? current.confidenceScore
+      );
+      const combinedConfidence = Number.isFinite(rawConfidence)
+        ? combineInferenceConfidence(rawConfidence, parsed.symptomMatchScore)
+        : null;
+      const existingSymptoms = Array.isArray(current.symptoms)
+        ? current.symptoms.filter(
+            (symptom): symptom is string => typeof symptom === "string"
+          )
+        : [];
+      return {
+        ...current,
+        ...(combinedConfidence === null
+          ? {}
+          : {
+              confidence: combinedConfidence,
+              unifiedConfidence: combinedConfidence,
+            }),
+        imageConfidence: Number.isFinite(rawConfidence)
+          ? rawConfidence
+          : undefined,
+        symptomMatchScore: parsed.symptomMatchScore,
+        symptomLabels: parsed.symptomLabels,
+        candidateDiseases: parsed.candidateDiseases,
+        symptoms: Array.from(
+          new Set([...existingSymptoms, ...parsed.symptomLabels])
+        ),
+      };
+    });
   };
 
   const analyzeDiseaseImage = async () => {
@@ -5192,7 +5291,103 @@ useEffect(() => {
     setDiseaseError("");
     setDiseaseResult(null);
 
+    let runOfflineDiagnosis: (() => Promise<void>) | null = null;
     try {
+      const supportedCrop = getSupportedDiseaseCrop(selectedCrop);
+      runOfflineDiagnosis = async () => {
+        if (!supportedCrop) {
+          throw new Error(
+            "Offline image screening supports Rice, Cotton, and Chilli."
+          );
+        }
+        const offline = await import("./offlineDisease");
+        const prediction = await offline.runOfflineDiseaseInference(
+          supportedCrop,
+          diseaseImage
+        );
+        const parsedSymptoms = parseCropSymptoms(
+          voiceTranscript,
+          supportedCrop,
+          prediction.disease
+        );
+        const unifiedConfidence = combineInferenceConfidence(
+          prediction.confidence,
+          parsedSymptoms.symptomMatchScore
+        );
+        const isHealthy = /healthy/i.test(prediction.disease);
+        const result = {
+          status: isHealthy
+            ? "healthy"
+            : unifiedConfidence >= 70 && !prediction.lightingPoor
+              ? "possible_disease"
+              : "uncertain",
+          disease: prediction.disease,
+          diseaseName: prediction.disease,
+          confidence: unifiedConfidence,
+          imageConfidence: prediction.confidence,
+          symptomMatchScore: parsedSymptoms.symptomMatchScore,
+          unifiedConfidence,
+          symptoms: parsedSymptoms.symptomLabels,
+          symptomLabels: parsedSymptoms.symptomLabels,
+          candidateDiseases: parsedSymptoms.candidateDiseases,
+          summary:
+            "This on-device AI result is an image-based screening only. Confirm symptoms in the field; it is not a laboratory diagnosis.",
+          recommendedActions: [
+            "Inspect several plants and compare symptoms with local agricultural guidance.",
+            "Avoid treatment decisions based only on this screening result.",
+          ],
+          precautions: [
+            "Model confidence is not a calibrated probability.",
+            ...(prediction.lightingPoor
+              ? ["Image lighting or contrast may reduce screening reliability."]
+              : []),
+          ],
+          model: prediction.model,
+          offline: true,
+        };
+        setDiseaseResult(result);
+        try {
+          offline.queueOfflineDiagnosis({
+            crop: supportedCrop,
+            disease: prediction.disease,
+            confidence: unifiedConfidence,
+            symptoms: parsedSymptoms.symptomLabels,
+            model: prediction.model,
+          });
+          setOfflineQueueCount(offline.getQueuedOfflineDiagnosisCount());
+          if (navigator.onLine) {
+            await offline.syncOfflineDiagnosisLogs();
+            setOfflineQueueCount(offline.getQueuedOfflineDiagnosisCount());
+          }
+        } catch (queueError) {
+          console.error("Could not queue offline diagnosis:", queueError);
+          setDiseaseError(
+            "The offline screening completed, but this result could not be saved for later sync."
+          );
+        }
+        if (
+          !voiceTranscript.trim() &&
+          shouldPromptVoiceDiagnosis(
+            prediction.confidence,
+            prediction.lightingPoor
+          )
+        ) {
+          setIsVoiceDiagnosisOpen(true);
+        }
+      };
+
+      if (!navigator.onLine) {
+        await runOfflineDiagnosis();
+        return;
+      }
+
+      let lightingPoor = false;
+      try {
+        lightingPoor = await inspectImageLighting(diseaseImage);
+      } catch (lightingError) {
+        console.warn("Could not assess crop image lighting:", lightingError);
+      }
+
       const formData = new FormData();
 
       formData.append("image", diseaseImage);
@@ -5249,26 +5444,89 @@ useEffect(() => {
         data.disease ||
         data;
 
-      setDiseaseResult(
+      const onlineResult =
         rawResult && typeof rawResult === "object"
           ? {
               ...rawResult,
               model: data.model || rawResult.model,
             }
-          : rawResult
+          : rawResult;
+      const onlineConfidence = Number(
+        onlineResult?.confidence ??
+          onlineResult?.confidenceScore ??
+          Number.NaN
       );
+      setDiseaseResult(
+        onlineResult && typeof onlineResult === "object"
+          ? {
+              ...onlineResult,
+              imageConfidence: Number.isFinite(onlineConfidence)
+                ? onlineConfidence
+                : undefined,
+              offline: false,
+            }
+          : onlineResult
+      );
+      if (
+        !voiceTranscript.trim() &&
+        (lightingPoor ||
+          (Number.isFinite(onlineConfidence) &&
+            shouldPromptVoiceDiagnosis(onlineConfidence, false)))
+      ) {
+        setIsVoiceDiagnosisOpen(true);
+      } else if (voiceTranscript.trim() && supportedCrop) {
+        const parsedSymptoms = parseCropSymptoms(
+          voiceTranscript,
+          supportedCrop,
+          String(onlineResult?.disease || onlineResult?.diseaseName || "")
+        );
+        if (Number.isFinite(onlineConfidence)) {
+          const unifiedConfidence = combineInferenceConfidence(
+            onlineConfidence,
+            parsedSymptoms.symptomMatchScore
+          );
+          setDiseaseResult((current: Record<string, unknown> | null) =>
+            current
+              ? {
+                  ...current,
+                  confidence: unifiedConfidence,
+                  unifiedConfidence,
+                  symptomMatchScore: parsedSymptoms.symptomMatchScore,
+                  symptomLabels: parsedSymptoms.symptomLabels,
+                  candidateDiseases: parsedSymptoms.candidateDiseases,
+                  symptoms: parsedSymptoms.symptomLabels,
+                }
+              : current
+          );
+        }
+      }
     } catch (error) {
       console.error(
         "Disease detection error:",
         error
       );
 
-      setDiseaseError(
-        formatBackendError(
-          error,
-          "I couldn't analyze this crop image. Please make sure the AYVAM AI backend is running."
-        )
-      );
+      if (!navigator.onLine && getSupportedDiseaseCrop(selectedCrop)) {
+        try {
+          if (!runOfflineDiagnosis) throw error;
+          await runOfflineDiagnosis();
+        } catch (offlineError) {
+          console.error("Offline disease inference failed:", offlineError);
+          setDiseaseError(
+            formatBackendError(
+              offlineError,
+              "Offline models are unavailable. Reconnect and try again."
+            )
+          );
+        }
+      } else {
+        setDiseaseError(
+          formatBackendError(
+            error,
+            "I couldn't analyze this crop image. Please make sure the AYVAM AI backend is running."
+          )
+        );
+      }
     } finally {
       setIsDiseaseAnalyzing(false);
     }
@@ -6709,7 +6967,6 @@ useEffect(() => {
     const formattedConfidence = hasConfidence
       ? `${Number(numericConfidence.toFixed(2))}%`
       : "";
-
     return (
       <section
         className="disease-page"
@@ -6742,6 +6999,17 @@ useEffect(() => {
             <p>
               {t.diseaseText}
             </p>
+            {!isOnline && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+              >
+                📵 Running via On-Device AI Engine (Offline). Images remain on
+                this device.
+                {offlineQueueCount > 0 &&
+                  ` ${offlineQueueCount} diagnosis log(s) queued for sync.`}
+              </div>
+            )}
           </div>
 
           {(selectedFarm || selectedCrop) && (
@@ -6916,6 +7184,14 @@ useEffect(() => {
                 model, so no other crop model will be used for it.
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsVoiceDiagnosisOpen(true)}
+              className="mb-4 inline-flex items-center gap-2 rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-200 dark:hover:bg-emerald-950/50"
+            >
+              🎙️ Describe symptoms by voice
+            </button>
 
             {!diseaseImagePreview ? (
               <label
@@ -7239,6 +7515,30 @@ useEffect(() => {
                         <strong>{formattedConfidence}</strong>
                       </div>
                     )}
+
+                    {Array.isArray(result.symptomLabels) &&
+                      result.symptomLabels.length > 0 && (
+                        <div className="mt-3 text-sm">
+                          <span className="font-semibold">
+                            Voice symptom matches:
+                          </span>{" "}
+                          {result.symptomLabels.join(", ")}
+                          {Array.isArray(result.candidateDiseases) &&
+                            result.candidateDiseases.length > 0 && (
+                              <p className="mt-1 text-xs opacity-75">
+                                Possible matches to review:{" "}
+                                {result.candidateDiseases.join(", ")}
+                              </p>
+                            )}
+                          {result.unifiedConfidence !== undefined && (
+                            <p className="mt-1 text-xs opacity-75">
+                              Combined screening index:{" "}
+                              {Number(result.unifiedConfidence).toFixed(2)}%
+                              {" "} (advisory only)
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                     {result.model && (
                       <div
@@ -10324,6 +10624,22 @@ const renderWeatherPage = () => {
           </div>
         </div>
       )}
+      <VoiceDiagnosisModal
+        key={language}
+        open={isVoiceDiagnosisOpen}
+        darkMode={darkMode}
+        language={
+          language === "te"
+            ? "te-IN"
+            : language === "hi"
+              ? "hi-IN"
+              : language === "ta"
+                ? "ta-IN"
+                : "en-IN"
+        }
+        onClose={() => setIsVoiceDiagnosisOpen(false)}
+        onUseSymptoms={applyVoiceSymptoms}
+      />
       {showOnboarding && !authLoading && !authFarmer && (
         <OnboardingWizard
           languages={languageOptions}

@@ -1,0 +1,55 @@
+{
+  "imageSize": [
+    160,
+    160
+  ],
+  "colorSpace": "RGB",
+  "inputPixelRange": "0-255 float32; model preprocessing is embedded",
+  "models": [
+    {
+      "crop": "rice",
+      "model": "rice_mobilenetv2_dynamic-range.tflite",
+      "classes": "rice_class_names.json",
+      "inputShape": [
+        160,
+        160,
+        3
+      ],
+      "inputDtype": "float32",
+      "inputPixelRange": "0-255 RGB; preprocessing is embedded in the model",
+      "output": "softmax probabilities in class_names order",
+      "quantization": "dynamic-range",
+      "bytes": 2547944
+    },
+    {
+      "crop": "cotton",
+      "model": "cotton_mobilenetv2_dynamic-range.tflite",
+      "classes": "cotton_class_names.json",
+      "inputShape": [
+        160,
+        160,
+        3
+      ],
+      "inputDtype": "float32",
+      "inputPixelRange": "0-255 RGB; preprocessing is embedded in the model",
+      "output": "softmax probabilities in class_names order",
+      "quantization": "dynamic-range",
+      "bytes": 2544344
+    },
+    {
+      "crop": "chilli",
+      "model": "chilli_mobilenetv2_dynamic-range.tflite",
+      "classes": "chilli_class_names.json",
+      "inputShape": [
+        160,
+        160,
+        3
+      ],
+      "inputDtype": "float32",
+      "inputPixelRange": "0-255 RGB; preprocessing is embedded in the model",
+      "output": "softmax probabilities in class_names order",
+      "quantization": "dynamic-range",
+      "bytes": 2542280
+    }
+  ]
+}
