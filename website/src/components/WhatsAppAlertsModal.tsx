@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { buildApiUrl, formatBackendError } from "../api";
+import AlertsDashboard from "./AlertsDashboard";
 
 type AlertCategory = "weather" | "disease" | "dailyReports" | "reminders";
 type AlertFrequency = "immediate" | "daily" | "weekly";
@@ -8,10 +9,21 @@ type Preferences = {
   phoneNumber: string;
   frequency: AlertFrequency;
   categories: AlertCategory[];
+  language: "en" | "te" | "hi" | "ta";
+};
+type AlertFarm = {
+  id: number;
+  name: string;
+  crop: string;
+  district: string;
+  latitude: number | null;
+  longitude: number | null;
 };
 type Props = {
   farmerId: string;
   darkMode: boolean;
+  farms: AlertFarm[];
+  language: string;
   onClose: () => void;
 };
 
@@ -30,13 +42,13 @@ const categoryOptions: {
 }[] = [
   {
     id: "weather",
-    label: "Weather warnings",
-    description: "Severe rain, frost, heat, and other high-priority weather notices.",
+    label: "Pre-Spray Weather Warnings",
+    description: "Rain threshold and sustained humidity alerts for farm conditions.",
   },
   {
     id: "disease",
-    label: "Disease outbreak alerts",
-    description: "Elevated crop disease risk and suggested field checks.",
+    label: "Outbreak Alerts (30km Radius)",
+    description: "Nearby anonymized disease clusters with at least 3 recent reports.",
   },
   {
     id: "dailyReports",
@@ -55,6 +67,7 @@ const emptyPreferences: Preferences = {
   phoneNumber: "",
   frequency: "immediate",
   categories: [],
+  language: "en",
 };
 
 function splitPhoneNumber(phoneNumber: string) {
@@ -74,6 +87,8 @@ function splitPhoneNumber(phoneNumber: string) {
 export default function WhatsAppAlertsModal({
   farmerId,
   darkMode,
+  farms,
+  language: activeLanguage,
   onClose,
 }: Props) {
   const [preferences, setPreferences] = useState<Preferences>(emptyPreferences);
@@ -105,6 +120,12 @@ export default function WhatsAppAlertsModal({
         }
         if (!active) return;
         const loaded = data.preferences as Preferences;
+        loaded.language =
+          ["en", "te", "hi", "ta"].includes(loaded.language)
+            ? loaded.language
+            : ["en", "te", "hi", "ta"].includes(activeLanguage)
+              ? (activeLanguage as Preferences["language"])
+              : "en";
         const phone = splitPhoneNumber(loaded.phoneNumber || "");
         setPreferences(loaded);
         setCountryCode(phone.countryCode);
@@ -128,7 +149,7 @@ export default function WhatsAppAlertsModal({
     return () => {
       active = false;
     };
-  }, [farmerId]);
+  }, [farmerId, activeLanguage]);
 
   useEffect(() => {
     if (!notice) return;
@@ -164,6 +185,7 @@ export default function WhatsAppAlertsModal({
           phoneNumber: localNumber ? phoneNumber : "",
           frequency: preferences.frequency,
           categories: preferences.categories,
+          language: preferences.language,
           optInConsent,
         }),
       });
@@ -328,6 +350,27 @@ export default function WhatsAppAlertsModal({
                     className={controlClass}
                   />
                 </div>
+
+                <div className="mt-5">
+                  <label htmlFor="whatsapp-language" className={labelClass}>
+                    Language Preference for WhatsApp
+                  </label>
+                  <select
+                    id="whatsapp-language"
+                    value={preferences.language}
+                    onChange={(event) =>
+                      updatePreferences({
+                        language: event.target.value as Preferences["language"],
+                      })
+                    }
+                    className={controlClass}
+                  >
+                    <option value="en">English</option>
+                    <option value="te">తెలుగు — Telugu</option>
+                    <option value="hi">हिन्दी — Hindi</option>
+                    <option value="ta">தமிழ் — Tamil</option>
+                  </select>
+                </div>
               </div>
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                 Include a reachable number. We combine it with the selected country code.
@@ -390,6 +433,8 @@ export default function WhatsAppAlertsModal({
               </div>
             </fieldset>
 
+            <AlertsDashboard farmerId={farmerId} farms={farms} />
+
             <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl px-1 py-2 text-sm text-slate-600 dark:text-slate-300">
               <input
                 type="checkbox"
@@ -434,7 +479,7 @@ export default function WhatsAppAlertsModal({
               >
                 {isSendingTest
                   ? "Sending…"
-                  : "Send Test WhatsApp Message"}
+                  : "Send Test WhatsApp Alert"}
               </button>
             </div>
           </form>

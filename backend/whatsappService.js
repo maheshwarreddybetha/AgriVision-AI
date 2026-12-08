@@ -88,6 +88,7 @@ function createWhatsAppService({
   env = process.env,
   fetchImpl = globalThis.fetch,
   logger = console,
+  allowMockFallback = false,
 } = {}) {
   function getMode() {
     const values = [
@@ -103,7 +104,7 @@ function createWhatsAppService({
         "Configure all Twilio WhatsApp credentials or remove the partial configuration."
       );
     }
-    if (env.NODE_ENV === "production") {
+    if (env.NODE_ENV === "production" && !allowMockFallback) {
       throw new WhatsAppServiceError(
         "WHATSAPP_NOT_CONFIGURED",
         "WhatsApp delivery is not configured on this server."
@@ -136,7 +137,7 @@ function createWhatsAppService({
 
     const mode = getMode();
     if (mode === "mock") {
-      logger.info(`[WhatsApp mock] to=${recipient}\n${body}`);
+      logger.info(`[WhatsApp mock] to=***${recipient.slice(-4)}\n${body}`);
       return { mode, messageId: null };
     }
 

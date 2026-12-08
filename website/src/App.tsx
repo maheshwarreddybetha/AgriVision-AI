@@ -10185,6 +10185,8 @@ const renderWeatherPage = () => {
             <WhatsAppAlertsModal
               farmerId={authFarmer.id}
               darkMode={darkMode}
+              farms={farms}
+              language={language}
               onClose={() => setActivePage("Dashboard")}
             />
           )}

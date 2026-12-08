@@ -19,7 +19,8 @@ test("local mock mode logs a message and reports mock delivery", async () => {
   const result = await service.sendMessage("+919876543210", "Test message");
 
   assert.deepEqual(result, { mode: "mock", messageId: null });
-  assert.match(entries[0], /\[WhatsApp mock\] to=\+919876543210/);
+  assert.match(entries[0], /\[WhatsApp mock\] to=\*\*\*3210/);
+  assert.doesNotMatch(entries[0], /\+919876543210/);
   assert.match(entries[0], /Test message/);
 });
 

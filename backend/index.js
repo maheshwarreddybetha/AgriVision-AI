@@ -8,6 +8,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const cropData = require("./cropData");
 const { createFertilizerGuide } = require("./fertilizerEngine");
+const { logDiseaseScan } = require("./services/heatmapService");
 require("dotenv").config();
 
 const app = express();
@@ -195,6 +196,10 @@ const requireFarmer = require("./authRoutes")(app);
 require("./locationRoutes")(app);
 require("./routes/whatsappRoutes").registerWhatsAppRoutes(app, {
   requireFarmer,
+});
+require("./routes/alertRoutes").registerAlertRoutes(app, {
+  requireFarmer,
+  rateLimiter: aiEndpointRateLimiter,
 });
 require("./routes/diseaseOfflineRoutes").registerDiseaseOfflineRoutes(app, {
   requireFarmer,
@@ -2707,6 +2712,30 @@ app.post(
               prediction,
               cropContext
             );
+
+      if (
+        ["possible_disease", "possible_pest"].includes(
+          normalizedResult.status
+        ) &&
+        farmContext
+      ) {
+        try {
+          logDiseaseScan({
+            crop: cropContext,
+            diseaseId: prediction.disease,
+            lat: farmContext.latitude ?? farmContext.lat,
+            lng:
+              farmContext.longitude ??
+              farmContext.lng ??
+              farmContext.lon,
+          });
+        } catch (heatmapError) {
+          console.error(
+            "Could not record anonymized disease scan:",
+            heatmapError.message
+          );
+        }
+      }
 
       // --------------------------------------------------
       // Return result

@@ -2,8 +2,8 @@ const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
 const {
   ALERT_CATEGORIES,
-  createWhatsAppService,
 } = require("../whatsappService");
+const { createAlertWhatsAppService } = require("../services/whatsappService");
 
 const FREQUENCIES = ["immediate", "daily", "weekly"];
 const DEFAULT_PREFERENCES = {
@@ -11,6 +11,7 @@ const DEFAULT_PREFERENCES = {
   phoneNumber: "",
   frequency: "immediate",
   categories: [],
+  language: "en",
 };
 const TEST_MESSAGE =
   "AYVAM AI WhatsApp test: your farm alerts are set up. You can manage alert categories and frequency in Settings.";
@@ -23,6 +24,9 @@ function serializePreferences(row) {
     enabled: Boolean(row.enabled),
     phoneNumber: row.phone_number,
     frequency: row.frequency,
+    language: ["en", "te", "hi", "ta"].includes(row.language)
+      ? row.language
+      : "en",
     categories: Array.isArray(categories)
       ? categories.filter((category) => ALERT_CATEGORIES.includes(category))
       : [],
@@ -35,7 +39,7 @@ function registerWhatsAppRoutes(
   {
     requireFarmer,
     database,
-    whatsappService = createWhatsAppService(),
+    whatsappService = createAlertWhatsAppService(),
     now = () => Date.now(),
   } = {}
 ) {
@@ -55,9 +59,18 @@ function registerWhatsAppRoutes(
       categories TEXT NOT NULL DEFAULT '[]',
       opted_in_at TEXT,
       opted_out_at TEXT,
+      language TEXT NOT NULL DEFAULT 'en',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const preferenceColumns = db
+    .prepare("PRAGMA table_info(whatsapp_preferences)")
+    .all();
+  if (!preferenceColumns.some((column) => column.name === "language")) {
+    db.exec(
+      "ALTER TABLE whatsapp_preferences ADD COLUMN language TEXT NOT NULL DEFAULT 'en'"
+    );
+  }
   const recentTestSends = new Map();
 
   app.get(
@@ -85,6 +98,9 @@ function registerWhatsAppRoutes(
     requireFarmer,
     (req, res) => {
       const { enabled, frequency, categories } = req.body || {};
+      const language = String(req.body?.language || "en")
+        .trim()
+        .toLowerCase();
       const phoneNumber = String(req.body?.phoneNumber || "").trim();
       const optedIn = req.body?.optInConsent === true;
       if (typeof enabled !== "boolean") {
@@ -97,6 +113,12 @@ function registerWhatsAppRoutes(
         return res.status(400).json({
           success: false,
           message: "Choose a valid alert frequency.",
+        });
+      }
+      if (!["en", "te", "hi", "ta"].includes(language)) {
+        return res.status(400).json({
+          success: false,
+          message: "Choose English, Telugu, Hindi, or Tamil for WhatsApp alerts.",
         });
       }
       if (
@@ -142,13 +164,14 @@ function registerWhatsAppRoutes(
       db.prepare(`
         INSERT INTO whatsapp_preferences
           (farmer_id, enabled, phone_number, frequency, categories,
-           opted_in_at, opted_out_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           opted_in_at, opted_out_at, language, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(farmer_id) DO UPDATE SET
           enabled = excluded.enabled,
           phone_number = excluded.phone_number,
           frequency = excluded.frequency,
           categories = excluded.categories,
+          language = excluded.language,
           opted_in_at = COALESCE(excluded.opted_in_at, whatsapp_preferences.opted_in_at),
           opted_out_at = excluded.opted_out_at,
           updated_at = excluded.updated_at
@@ -160,6 +183,7 @@ function registerWhatsAppRoutes(
         JSON.stringify(categories),
         enabled && !existing?.enabled ? timestamp : null,
         enabled ? null : timestamp,
+        language,
         timestamp
       );
       const row = db
@@ -197,10 +221,21 @@ function registerWhatsAppRoutes(
       }
 
       try {
-        const delivery = await whatsappService.sendMessage(
-          preferences.phone_number,
-          TEST_MESSAGE
-        );
+        const language = ["en", "te", "hi", "ta"].includes(
+          preferences.language
+        )
+          ? preferences.language
+          : "en";
+        const delivery = whatsappService.sendAlert
+          ? await whatsappService.sendAlert({
+              to: preferences.phone_number,
+              language,
+              type: "test",
+            })
+          : await whatsappService.sendMessage(
+              preferences.phone_number,
+              TEST_MESSAGE
+            );
         recentTestSends.set(req.farmer.id, now());
         return res.json({
           success: true,
