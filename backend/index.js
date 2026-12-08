@@ -232,6 +232,28 @@ const languageNames = {
   ur: "Urdu",
 };
 
+const localizedChatFallbacks = {
+  as: "আপোনাৰ শস্য আৰু খেতিত দেখা সমস্যাটোৰ বিষয়ে কওক। মই পানী, সাৰ, কীট-পতংগ আৰু ৰোগৰ বিষয়ে সহায় কৰিম।",
+  bn: "আপনার ফসল এবং ক্ষেতে দেখা সমস্যাটি সম্পর্কে বলুন। আমি পানি, সার, পোকামাকড় ও রোগ নিয়ে সাহায্য করব।",
+  brx: "नोंथांनि फसल आरो खेताव नुनाय जेंनानि सोमोन्दै बुं। आं दै, सार, गोरोब आरो रोगनि सोमोन्दै हेफाजाब होगोन।",
+  doi: "अपनी फसल ते खेत च दिखदी समस्या दे बारे च दस्सो। मैं पानी, खाद, कीड़े ते रोग बारे मदद करगा।",
+  gu: "તમારા પાક અને ખેતરમાં દેખાતી સમસ્યા વિશે જણાવો. હું પાણી, ખાતર, જીવાત અને રોગ વિશે મદદ કરીશ.",
+  kn: "ನಿಮ್ಮ ಬೆಳೆ ಮತ್ತು ಹೊಲದಲ್ಲಿ ಕಾಣುತ್ತಿರುವ ಸಮಸ್ಯೆಯನ್ನು ತಿಳಿಸಿ. ನೀರು, ಗೊಬ್ಬರ, ಕೀಟಗಳು ಮತ್ತು ರೋಗಗಳ ಕುರಿತು ಸಹಾಯ ಮಾಡುತ್ತೇನೆ.",
+  ks: "پنٛنہِ فصل تہٕ کھیتس منز نظر گژھان والی مسلہٕ متعلق وُچھِو۔ مےٚ آب، کھاد، کیڑن تہٕ بیماریو متعلق مدد کرِ۔",
+  kok: "तुमच्या पिकाची आनी शेतांत दिसपी समस्येची माहिती दिवची. उदक, खत, कीड आनी रोगांविशीं हांव मदत करतलों.",
+  mai: "अपन फसल आ खेतमे देखाइत समस्याक बारेमे बताउ। हम पानि, खाद, कीट आ रोगक विषयमे सहायता करब।",
+  ml: "നിങ്ങളുടെ വിളയും വയലിൽ കാണുന്ന പ്രശ്നവും പറയുക. വെള്ളം, വളം, കീടങ്ങൾ, രോഗങ്ങൾ എന്നിവയിൽ സഹായിക്കാം.",
+  mni: "ꯅꯍꯥꯛꯀꯤ ꯀꯣꯔꯞ ꯑꯃꯁꯨꯡ ꯂꯩꯐꯝꯗ ꯎꯕ ꯄ꯭ꯔꯣꯕ꯭ꯂꯦꯝ ꯄꯤꯌꯨ। ꯏꯁꯤꯡ, ꯃꯈꯣꯡ, ꯄꯨꯡꯁꯤ ꯑꯃꯁꯨꯡ ꯂꯥꯏꯕ ꯃꯇꯥꯡꯗ ꯃꯇꯦꯡ ꯄꯤꯒꯅꯤ।",
+  mr: "तुमचे पीक आणि शेतात दिसणाऱ्या समस्येबद्दल सांगा. पाणी, खत, कीड आणि रोगांविषयी मदत करेन.",
+  ne: "आफ्नो बाली र खेतमा देखिएको समस्याबारे बताउनुहोस्। पानी, मल, कीरा र रोगबारे सहयोग गर्छु।",
+  or: "ଆପଣଙ୍କ ଫସଲ ଏବଂ କ୍ଷେତରେ ଦେଖାଯାଉଥିବା ସମସ୍ୟା ବିଷୟରେ କୁହନ୍ତୁ। ପାଣି, ସାର, କୀଟ ଓ ରୋଗ ବିଷୟରେ ସହାୟତା କରିବି।",
+  pa: "ਆਪਣੀ ਫ਼ਸਲ ਅਤੇ ਖੇਤ ਵਿੱਚ ਦਿਖ ਰਹੀ ਸਮੱਸਿਆ ਬਾਰੇ ਦੱਸੋ। ਮੈਂ ਪਾਣੀ, ਖਾਦ, ਕੀੜਿਆਂ ਅਤੇ ਬਿਮਾਰੀਆਂ ਬਾਰੇ ਮਦਦ ਕਰਾਂਗਾ।",
+  sa: "स्वकीयस्य सस्यस्य क्षेत्रे दृश्यायाः समस्यायाः च विषये वदतु। जलस्य, उर्वरकस्य, कीटानां रोगाणां च विषये सहायं करिष्यामि।",
+  sat: "ᱟᱢᱟᱜ ᱥᱟᱥᱭ ᱟᱨ ᱵᱟᱦᱟᱞᱤ ᱨᱮ ᱧᱮᱞᱚᱜ ᱜᱟᱞᱛᱤ ᱵᱟᱵᱚᱛ ᱵᱟᱲᱟᱭ ᱢᱮ। ᱫᱟᱜ, ᱠᱷᱟᱫ, ᱠᱤᱴᱟᱹ ᱟᱨ ᱨᱚᱜ ᱵᱟᱵᱚᱛ ᱜᱚᱲᱚᱣᱟ।",
+  sd: "پنهنجي فصل ۽ ٻنيءَ ۾ نظر ايندڙ مسئلي بابت ٻڌايو. مان پاڻي، ڀاڻ، جيتن ۽ بيمارين بابت مدد ڪندس۔",
+  ur: "اپنی فصل اور کھیت میں نظر آنے والے مسئلے کے بارے میں بتائیں۔ میں پانی، کھاد، کیڑوں اور بیماریوں کے بارے میں مدد کروں گا۔",
+};
+
 // ======================================================
 // UTILITY
 // ======================================================
@@ -1798,15 +1820,20 @@ function buildDiseaseInstructions({
   language,
   farmContext,
 }) {
-  const languageName =
-    languageNames[language] ||
-    "English";
+  const targetLanguageCode =
+    Object.prototype.hasOwnProperty.call(languageNames, language)
+      ? language
+      : "en";
+  const languageName = languageNames[targetLanguageCode];
+  const languageInstruction =
+    `CRITICAL REQUIREMENT: You MUST generate the entire output (including disease identification, causes, organic/chemical treatment steps, preventative care, and dosage guidelines) strictly in the target language: ${languageName} (${targetLanguageCode}). Do NOT default to English.`;
 
   return `
 You are AYVAM AI, a specialized agricultural image-analysis assistant.
 
 Analyze the uploaded crop or plant image and provide a cautious agricultural assessment.
 
+${languageInstruction}
 Respond in ${languageName}.
 
 Possible categories are:
@@ -3483,16 +3510,33 @@ function buildLocalAssistantReply({
       return "नमस्ते! मैं AYVAM AI हूँ। आप अपनी फसल, सिंचाई, मौसम, उर्वरक या कीट/रोग के बारे में पूछ सकते हैं।";
     }
 
+    if (language === "ta") {
+      return "வணக்கம்! நான் AYVAM AI. உங்கள் பயிர், பாசனம், வானிலை, உரம் அல்லது பூச்சி/நோய் குறித்து கேளுங்கள்.";
+    }
+
     return "Hello! I am AYVAM AI. You can ask about your crop, irrigation, weather, fertilizer, pests or diseases.";
   }
 
   const farmName =
-    selectedFarm?.name || "your farm";
+    selectedFarm?.name ||
+    (language === "te"
+      ? "మీ పొలం"
+      : language === "hi"
+        ? "आपका खेत"
+        : language === "ta"
+          ? "உங்கள் பண்ணை"
+          : "your farm");
 
   const cropName =
     selectedCrop?.name ||
     selectedFarm?.crop ||
-    "your crop";
+    (language === "te"
+      ? "మీ పంట"
+      : language === "hi"
+        ? "आपकी फसल"
+        : language === "ta"
+          ? "உங்கள் பயிர்"
+          : "your crop");
 
   const wantsCropRecommendation =
     query.includes("best crop") ||
@@ -3503,10 +3547,20 @@ function buildLocalAssistantReply({
     query.includes("what should i grow") ||
     query.includes("what should i plant") ||
     query.includes("ఏ పంట") ||
+    query.includes("எந்த பயிர்") ||
     query.includes("कौन सी फसल");
 
   if (wantsCropRecommendation) {
     if (!selectedFarm) {
+      if (language === "te") {
+        return "తగిన పంటలను పోల్చడానికి ముందుగా ప్రదేశం, నేల మరియు నీటి వివరాలతో ఒక పొలాన్ని జోడించండి లేదా ఎంచుకోండి.";
+      }
+      if (language === "hi") {
+        return "उपयुक्त फसलों की तुलना के लिए पहले स्थान, मिट्टी और पानी की जानकारी सहित खेत जोड़ें या चुनें।";
+      }
+      if (language === "ta") {
+        return "பொருத்தமான பயிர்களை ஒப்பிடுவதற்கு முன் இடம், மண் மற்றும் நீர் விவரங்களுடன் ஒரு பண்ணையைச் சேர்க்கவும் அல்லது தேர்ந்தெடுக்கவும்.";
+      }
       return "Add or select a farm first, including its location, soil and water availability, so AYVAM can compare suitable crops.";
     }
 
@@ -3524,6 +3578,23 @@ function buildLocalAssistantReply({
       )
       .join("\n");
 
+    if (language === "te" || language === "hi" || language === "ta") {
+      const localizedOptions = recommendation.recommendations
+        .slice(0, 3)
+        .map(
+          (item) =>
+            `${item.rank}. ${item.cropName} (${item.suitabilityScore}/100)`
+        )
+        .join("\n");
+      if (language === "te") {
+        return `మీ పొలం మరియు అందుబాటులో ఉన్న వివరాల ఆధారంగా పంటల అనుకూలత స్కోర్లు:\n${localizedOptions}\n\nఇవి స్థానిక అనుకూలత స్కోర్లు మాత్రమే; దిగుబడి హామీ కావు. మరింత సరైన పోలిక కోసం నేల మరియు నీటి వివరాలను జోడించండి.`;
+      }
+      if (language === "hi") {
+        return `आपके खेत और उपलब्ध जानकारी के आधार पर फसलों के उपयुक्तता स्कोर:\n${localizedOptions}\n\nये स्थानीय उपयुक्तता स्कोर हैं, उपज की गारंटी नहीं। बेहतर तुलना के लिए मिट्टी और पानी की जानकारी जोड़ें।`;
+      }
+      return `உங்கள் பண்ணை மற்றும் கிடைத்த தகவல்களின் அடிப்படையில் பயிர்களின் பொருத்த மதிப்பெண்கள்:\n${localizedOptions}\n\nஇவை உள்ளூர் பொருத்த மதிப்பெண்கள் மட்டுமே; மகசூல் உறுதி அல்ல. சிறந்த ஒப்பீட்டிற்கு மண் மற்றும் நீர் விவரங்களைச் சேர்க்கவும்.`;
+    }
+
     return `${recommendation.overallAdvice}\n\n${options}\n\n${recommendation.soilTestingAdvice} These are local suitability scores, not yield guarantees. Add soil and water details for a more tailored comparison.`;
   }
 
@@ -3535,7 +3606,9 @@ function buildLocalAssistantReply({
     query.includes("వాతావరణ") ||
     query.includes("వర్ష") ||
     query.includes("मौसम") ||
-    query.includes("बारिश");
+    query.includes("बारिश") ||
+    query.includes("வானிலை") ||
+    query.includes("மழை");
 
   const wantsIrrigation =
     query.includes("irrigat") ||
@@ -3543,13 +3616,23 @@ function buildLocalAssistantReply({
     query.includes("నీరు") ||
     query.includes("పారుదల") ||
     query.includes("सिंचाई") ||
-    query.includes("पानी");
+    query.includes("पानी") ||
+    query.includes("பாசனம்") ||
+    query.includes("நீர்");
 
   if (weather.available && (wantsWeather || wantsIrrigation)) {
+    const notAvailable =
+      language === "te"
+        ? "అందుబాటులో లేదు"
+        : language === "hi"
+          ? "उपलब्ध नहीं"
+          : language === "ta"
+            ? "கிடைக்கவில்லை"
+            : "not available";
     const temp =
       weather.temperature !== null
         ? `${weather.temperature}°C`
-        : "not available";
+        : notAvailable;
 
     const rain =
       `${weather.rainProbability}%`;
@@ -3565,6 +3648,36 @@ function buildLocalAssistantReply({
           weather.expectedRain > 0
         ? "Check soil moisture before irrigation because rain is possible."
         : "Use soil moisture and crop stage to decide irrigation.";
+
+    if (language === "te") {
+      const localizedAdvice =
+        weather.rainProbability >= 70 || weather.expectedRain >= 10
+          ? "అవసరం లేని నీటిపారుదలను నివారించి, నీరు పెట్టే ముందు నేల తేమను పరిశీలించండి."
+          : weather.rainProbability >= 40 || weather.expectedRain > 0
+            ? "వర్షం వచ్చే అవకాశం ఉన్నందున నీటిపారుదలకు ముందు నేల తేమను పరిశీలించండి."
+            : "నేల తేమ మరియు పంట దశను బట్టి నీటిపారుదల నిర్ణయించండి.";
+      return `🌧️ ${farmName} కోసం ప్రస్తుత వాతావరణం:\n- ఉష్ణోగ్రత: ${temp}\n- వర్షం వచ్చే అవకాశం: ${rain}\n- అంచనా వర్షపాతం: ${expectedRain}\n\n🌾 ${cropName} నీటిపారుదల:\n- ${localizedAdvice}\n\nపొలంలోని నిజమైన నేల తేమను కూడా పరిశీలించండి.`;
+    }
+
+    if (language === "hi") {
+      const localizedAdvice =
+        weather.rainProbability >= 70 || weather.expectedRain >= 10
+          ? "अनावश्यक सिंचाई से बचें और पानी देने से पहले मिट्टी की नमी जांचें।"
+          : weather.rainProbability >= 40 || weather.expectedRain > 0
+            ? "बारिश की संभावना है, इसलिए सिंचाई से पहले मिट्टी की नमी जांचें।"
+            : "मिट्टी की नमी और फसल की अवस्था देखकर सिंचाई तय करें।";
+      return `🌧️ ${farmName} का वर्तमान मौसम:\n- तापमान: ${temp}\n- बारिश की संभावना: ${rain}\n- अनुमानित वर्षा: ${expectedRain}\n\n🌾 ${cropName} की सिंचाई:\n- ${localizedAdvice}\n\nसिंचाई से पहले खेत की वास्तविक मिट्टी की नमी भी जांचें।`;
+    }
+
+    if (language === "ta") {
+      const localizedAdvice =
+        weather.rainProbability >= 70 || weather.expectedRain >= 10
+          ? "தேவையற்ற பாசனத்தைத் தவிர்த்து, நீர் பாய்ச்சுவதற்கு முன் மண்ணின் ஈரப்பதத்தைச் சரிபார்க்கவும்."
+          : weather.rainProbability >= 40 || weather.expectedRain > 0
+            ? "மழைக்கு வாய்ப்பு இருப்பதால் பாசனத்திற்கு முன் மண்ணின் ஈரப்பதத்தைச் சரிபார்க்கவும்."
+            : "மண்ணின் ஈரப்பதம் மற்றும் பயிரின் வளர்ச்சி நிலையைப் பார்த்து பாசனத்தைத் தீர்மானிக்கவும்.";
+      return `🌧️ ${farmName} தற்போதைய வானிலை:\n- வெப்பநிலை: ${temp}\n- மழை வாய்ப்பு: ${rain}\n- எதிர்பார்க்கப்படும் மழை: ${expectedRain}\n\n🌾 ${cropName} பாசனம்:\n- ${localizedAdvice}\n\nபாசனத்திற்கு முன் வயலின் உண்மையான மண் ஈரப்பதத்தையும் சரிபார்க்கவும்.`;
+    }
 
     if (language === "te") {
       return `🌧️ ${farmName} కోసం ప్రస్తుత వాతావరణం:
@@ -3619,29 +3732,82 @@ Also check actual soil moisture in the field before irrigating.`;
     query.includes("मेरे खेत की स्थिति") ||
     query.includes("ఈరోజు నా పొలం") ||
     query.includes("నా పొలం పరిస్థితి") ||
-    query.includes("ఈ రోజు నా పొలంలో");
+    query.includes("ఈ రోజు నా పొలంలో") ||
+    query.includes("என் பண்ணை நிலை");
 
   if (wantsFarmStatus && (selectedFarm || selectedCrop)) {
+    const statusUnavailable =
+      language === "te"
+        ? "అందుబాటులో లేదు"
+        : language === "hi"
+          ? "उपलब्ध नहीं"
+          : language === "ta"
+            ? "கிடைக்கவில்லை"
+            : "not available";
     const irrigationMethod =
-      selectedFarm?.irrigation || "Not specified";
+      selectedFarm?.irrigation ||
+      (language === "te"
+        ? "పేర్కొనలేదు"
+        : language === "hi"
+          ? "उल्लेख नहीं किया गया"
+          : language === "ta"
+            ? "குறிப்பிடப்படவில்லை"
+            : "Not specified");
 
     const temperature =
       weather.temperature !== null
         ? `${weather.temperature}°C`
-        : "not available";
+        : statusUnavailable;
 
     const rainProbability =
       weather.rainProbability !== null
         ? `${weather.rainProbability}%`
-        : "not available";
+        : statusUnavailable;
 
     const expectedRain =
       weather.expectedRain !== null
         ? `${weather.expectedRain} mm`
-        : "not available";
+        : statusUnavailable;
 
     const priorities = [];
     const watchItems = [];
+    const localizedStatusLines = {
+      te: {
+        "Rain is likely. Check soil moisture and avoid unnecessary irrigation.": "వర్షం వచ్చే అవకాశం ఉంది. నేల తేమను పరిశీలించి, అవసరం లేని నీటిపారుదలను నివారించండి.",
+        "Heavy-rain risk: check drainage and standing water.": "భారీ వర్షం ప్రమాదం ఉంది: నీటి పారుదల మరియు నిలిచిన నీటిని పరిశీలించండి.",
+        "Rain is possible. Check soil moisture before irrigation.": "వర్షం పడవచ్చు. నీటిపారుదలకు ముందు నేల తేమను పరిశీలించండి.",
+        "Possible rainfall: monitor field moisture and drainage.": "వర్షం వచ్చే అవకాశం ఉంది: పొలంలోని తేమ మరియు నీటి పారుదలను గమనించండి.",
+        "Check soil moisture and crop stage before deciding irrigation.": "నీటిపారుదల నిర్ణయించే ముందు నేల తేమ మరియు పంట దశను పరిశీలించండి.",
+        "High temperature: monitor crop condition and soil moisture.": "అధిక ఉష్ణోగ్రత: పంట స్థితి మరియు నేల తేమను గమనించండి.",
+        "Weather data is not currently available. Check local field conditions before irrigation or other weather-sensitive work.": "ప్రస్తుతం వాతావరణ సమాచారం అందుబాటులో లేదు. నీటిపారుదల లేదా వాతావరణంపై ఆధారపడే పనులకు ముందు పొలం పరిస్థితిని పరిశీలించండి.",
+        "Monitor crop colour, growth, pests or disease symptoms, and standing water/drainage conditions.": "పంట రంగు, ఎదుగుదల, పురుగు లేదా వ్యాధి లక్షణాలు, నిలిచిన నీరు మరియు నీటి పారుదలను గమనించండి.",
+        "Continue monitoring soil moisture, crop growth, and pest or disease symptoms.": "నేల తేమ, పంట ఎదుగుదల, పురుగు లేదా వ్యాధి లక్షణాలను గమనిస్తూ ఉండండి.",
+      },
+      hi: {
+        "Rain is likely. Check soil moisture and avoid unnecessary irrigation.": "बारिश की संभावना है। मिट्टी की नमी जांचें और अनावश्यक सिंचाई से बचें।",
+        "Heavy-rain risk: check drainage and standing water.": "भारी बारिश का जोखिम: जल निकासी और खेत में जमा पानी जांचें।",
+        "Rain is possible. Check soil moisture before irrigation.": "बारिश हो सकती है। सिंचाई से पहले मिट्टी की नमी जांचें।",
+        "Possible rainfall: monitor field moisture and drainage.": "बारिश की संभावना है: खेत की नमी और जल निकासी पर नज़र रखें।",
+        "Check soil moisture and crop stage before deciding irrigation.": "सिंचाई तय करने से पहले मिट्टी की नमी और फसल की अवस्था जांचें।",
+        "High temperature: monitor crop condition and soil moisture.": "तापमान अधिक है: फसल की स्थिति और मिट्टी की नमी पर नज़र रखें।",
+        "Weather data is not currently available. Check local field conditions before irrigation or other weather-sensitive work.": "मौसम की जानकारी अभी उपलब्ध नहीं है। सिंचाई या मौसम पर निर्भर काम से पहले खेत की स्थिति जांचें।",
+        "Monitor crop colour, growth, pests or disease symptoms, and standing water/drainage conditions.": "फसल का रंग, वृद्धि, कीट या रोग के लक्षण, जमा पानी और जल निकासी जांचें।",
+        "Continue monitoring soil moisture, crop growth, and pest or disease symptoms.": "मिट्टी की नमी, फसल की वृद्धि और कीट या रोग के लक्षणों पर नज़र रखें।",
+      },
+      ta: {
+        "Rain is likely. Check soil moisture and avoid unnecessary irrigation.": "மழைக்கு வாய்ப்பு உள்ளது. மண்ணின் ஈரப்பதத்தைச் சரிபார்த்து தேவையற்ற பாசனத்தைத் தவிர்க்கவும்.",
+        "Heavy-rain risk: check drainage and standing water.": "கனமழை அபாயம்: நீர் வடிகால் மற்றும் தேங்கிய நீரைச் சரிபார்க்கவும்.",
+        "Rain is possible. Check soil moisture before irrigation.": "மழை பெய்யக்கூடும். பாசனத்திற்கு முன் மண்ணின் ஈரப்பதத்தைச் சரிபார்க்கவும்.",
+        "Possible rainfall: monitor field moisture and drainage.": "மழைக்கு வாய்ப்புள்ளது: வயல் ஈரப்பதம் மற்றும் நீர் வடிகாலைக் கண்காணிக்கவும்.",
+        "Check soil moisture and crop stage before deciding irrigation.": "பாசனத்தைத் தீர்மானிக்கும் முன் மண்ணின் ஈரப்பதம் மற்றும் பயிரின் வளர்ச்சி நிலையைச் சரிபார்க்கவும்.",
+        "High temperature: monitor crop condition and soil moisture.": "வெப்பநிலை அதிகம்: பயிரின் நிலை மற்றும் மண்ணின் ஈரப்பதத்தைக் கண்காணிக்கவும்.",
+        "Weather data is not currently available. Check local field conditions before irrigation or other weather-sensitive work.": "வானிலைத் தகவல் தற்போது கிடைக்கவில்லை. பாசனம் அல்லது வானிலையைச் சார்ந்த பணிக்கு முன் வயல் நிலையைச் சரிபார்க்கவும்.",
+        "Monitor crop colour, growth, pests or disease symptoms, and standing water/drainage conditions.": "பயிரின் நிறம், வளர்ச்சி, பூச்சி அல்லது நோய் அறிகுறிகள், தேங்கிய நீர் மற்றும் வடிகால் நிலையை கவனிக்கவும்.",
+        "Continue monitoring soil moisture, crop growth, and pest or disease symptoms.": "மண்ணின் ஈரப்பதம், பயிரின் வளர்ச்சி, பூச்சி அல்லது நோய் அறிகுறிகளைக் கண்காணிக்கவும்.",
+      },
+    };
+    const localizeStatusLine = (line) =>
+      localizedStatusLines[language]?.[line] || line;
 
     if (weather.available) {
       if (weather.rainProbability >= 70 || weather.expectedRain >= 10) {
@@ -3700,10 +3866,10 @@ Also check actual soil moisture in the field before irrigating.`;
 - అంచనా వర్షపాతం: ${expectedRain}
 
 📋 ఈరోజు ప్రాధాన్యతలు:
-${priorities.map((item) => `- ${item}`).join("\n")}
+${priorities.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}
 
 ⚠️ గమనించాల్సినవి:
-${watchItems.map((item) => `- ${item}`).join("\n")}
+${watchItems.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}
 
 ఈ సమాచారం అందుబాటులో ఉన్న వాతావరణ అంచనా మరియు మీ పొలం వివరాలపై ఆధారపడి ఉంటుంది. చర్య తీసుకునే ముందు ఫీల్డ్ పరిస్థితులను కూడా పరిశీలించండి.`;
     }
@@ -3720,12 +3886,16 @@ ${watchItems.map((item) => `- ${item}`).join("\n")}
 - अनुमानित वर्षा: ${expectedRain}
 
 📋 आज की प्राथमिकताएं:
-${priorities.map((item) => `- ${item}`).join("\n")}
+${priorities.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}
 
 ⚠️ ध्यान दें:
-${watchItems.map((item) => `- ${item}`).join("\n")}
+${watchItems.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}
 
 यह स्थिति उपलब्ध मौसम पूर्वानुमान और आपके खेत की जानकारी पर आधारित है। कार्रवाई से पहले वास्तविक खेत की स्थिति भी जांचें।`;
+    }
+
+    if (language === "ta") {
+      return `🌾 ${farmName} — இன்றைய பண்ணை நிலை:\n\n🌱 பயிர்: ${cropName}\n💧 பாசன முறை: ${irrigationMethod}\n\n🌧️ வானிலை:\n- வெப்பநிலை: ${temperature}\n- மழை வாய்ப்பு: ${rainProbability}\n- எதிர்பார்க்கப்படும் மழை: ${expectedRain}\n\n📋 இன்றைய முன்னுரிமைகள்:\n${priorities.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}\n\n⚠️ கவனிக்க வேண்டியவை:\n${watchItems.map((item) => `- ${localizeStatusLine(item)}`).join("\n")}\n\nஇந்த நிலை கிடைத்துள்ள வானிலை முன்னறிவிப்பு மற்றும் உங்கள் பண்ணைத் தகவல்களின் அடிப்படையில் அமைந்தது. நடவடிக்கை எடுப்பதற்கு முன் வயலின் உண்மையான நிலையைச் சரிபார்க்கவும்.`;
     }
 
     return `🌾 ${farmName} — Farm Status Today:
@@ -3770,6 +3940,10 @@ This status uses the available weather forecast and your farm details. Also veri
 - मौसम का प्रभाव`;
     }
 
+    if (language === "ta") {
+      return `${farmName} பண்ணையில் ${cropName} பற்றிய உதவிக்கு நான் தயாராக இருக்கிறேன்.\n\nஉங்கள் பிரச்சினையைச் சற்றே விரிவாகக் கூறுங்கள், உதாரணமாக:\n- பயிர் வளர்ச்சி\n- பாசனம்\n- உரம்\n- பூச்சி அல்லது நோய் அறிகுறிகள்\n- வானிலை தாக்கம்`;
+    }
+
     return `I can help with ${cropName} on ${farmName}.
 
 Please describe the problem in a little more detail, for example:
@@ -3780,6 +3954,15 @@ Please describe the problem in a little more detail, for example:
 - weather impact`;
   }
 
+  if (language === "te") {
+    return "పంట నిర్వహణ, నీటిపారుదల, వాతావరణం, ఎరువులు, పురుగులు మరియు వ్యాధుల గురించి సహాయం చేయగలను. మీ పంట, ప్రదేశం మరియు మీరు గమనించిన సమస్యను చెప్పండి.";
+  }
+  if (language === "hi") {
+    return "मैं फसल प्रबंधन, सिंचाई, मौसम, उर्वरक, कीट और रोगों में सहायता कर सकता हूँ। अपनी फसल, स्थान और दिखाई दे रही समस्या बताएं।";
+  }
+  if (language === "ta") {
+    return "பயிர் மேலாண்மை, பாசனம், வானிலை, உரம், பூச்சிகள் மற்றும் நோய்கள் குறித்து உதவ முடியும். உங்கள் பயிர், இடம் மற்றும் நீங்கள் கவனித்த பிரச்சினையைத் தெரிவிக்கவும்.";
+  }
   return "I can help with crop management, irrigation, weather, fertilizer, pests and diseases. Please tell me your crop, location and the problem you are seeing.";
 }
 
@@ -3794,10 +3977,20 @@ app.post(
     try {
       const {
         message,
-        language = "en",
+        userLanguage,
+        language: legacyLanguage = "en",
         farmContext = [],
         weatherContext = null,
       } = req.body || {};
+      const requestedLanguage = String(
+        userLanguage || legacyLanguage || "en"
+      ).trim().toLowerCase();
+      const language = Object.prototype.hasOwnProperty.call(
+        languageNames,
+        requestedLanguage
+      )
+        ? requestedLanguage
+        : "en";
 
       // --------------------------------------------------
       // Validate message
@@ -3811,6 +4004,16 @@ app.post(
           success: false,
           message:
             "Please enter a message.",
+        });
+      }
+
+      if (!["en", "hi", "ta", "te"].includes(language)) {
+        return res.json({
+          success: true,
+          reply: localizedChatFallbacks[language],
+          language,
+          farmContextUsed: false,
+          clarificationRequired: false,
         });
       }
 
@@ -3890,9 +4093,13 @@ app.post(
               ? `మీకు ${farmNames.join(
                   ", "
                 )} వంటి అనేక ఫారమ్‌లు ఉన్నాయి. దయచేసి ఏ ఫారమ్ గురించి అడుగుతున్నారో చెప్పండి.`
-              : `You have multiple farms (${farmNames.join(
-                  ", "
-                )}). Please tell me which farm you are asking about.`,
+              : language === "hi"
+                ? `आपके कई खेत हैं (${farmNames.join(", ")}). कृपया बताएं कि आप किस खेत के बारे में पूछ रहे हैं।`
+                : language === "ta"
+                  ? `உங்களிடம் பல பண்ணைகள் உள்ளன (${farmNames.join(", ")}). எந்தப் பண்ணையைப் பற்றி கேட்கிறீர்கள் என்று தெரிவிக்கவும்.`
+                  : `You have multiple farms (${farmNames.join(
+                      ", "
+                    )}). Please tell me which farm you are asking about.`,
 
           language,
 

@@ -215,6 +215,172 @@ export function getDiseaseLabels(language: string): DiseaseLabels {
   return diseaseLabels[language as DiseaseLanguage] || diseaseLabels.en;
 }
 
+const diseaseNames: Partial<Record<DiseaseLanguage, Record<string, string>>> = {
+  hi: {
+    bacterialblight: "बैक्टीरियल झुलसा",
+    blast: "ब्लास्ट",
+    brownspot: "भूरा धब्बा",
+    tungro: "टुंग्रो",
+    "bacterial blight": "जीवाणु झुलसा",
+    "curl virus": "पत्ती मरोड़ विषाणु",
+    "healthy leaf": "स्वस्थ पत्ती",
+    "herbicide growth damage": "खरपतवारनाशी से वृद्धि क्षति",
+    "leaf hopper jassids": "लीफ हॉपर जैसिड",
+    "leaf redding": "पत्ती लालिमा",
+    "leaf variegation": "पत्ती का रंग-बिरंगापन",
+    cercospora: "सर्कोस्पोरा रोग",
+    healthy: "स्वस्थ पौधा",
+    mites_and_trips: "माइट और थ्रिप्स",
+    nutritional: "पोषक तत्वों की समस्या",
+    "powdery mildew": "चूर्णिल आसिता",
+  },
+  ta: {
+    bacterialblight: "பாக்டீரியா இலைக்கருகல்",
+    blast: "பிளாஸ்ட்",
+    brownspot: "பழுப்பு புள்ளி",
+    tungro: "டங்ரோ",
+    "bacterial blight": "பாக்டீரியா இலைக்கருகல்",
+    "curl virus": "இலைச் சுருள் வைரஸ்",
+    "healthy leaf": "ஆரோக்கியமான இலை",
+    "herbicide growth damage": "களைக்கொல்லியால் வளர்ச்சி பாதிப்பு",
+    "leaf hopper jassids": "இலைத் தத்துப்பூச்சி",
+    "leaf redding": "இலை சிவத்தல்",
+    "leaf variegation": "இலை நிறமாற்றம்",
+    cercospora: "செர்கோஸ்போரா நோய்",
+    healthy: "ஆரோக்கியமான செடி",
+    mites_and_trips: "சிலந்திப்பேன் மற்றும் திரிப்ஸ்",
+    nutritional: "ஊட்டச்சத்து பிரச்சினை",
+    "powdery mildew": "சாம்பல் பூஞ்சை நோய்",
+  },
+  te: {
+    bacterialblight: "బాక్టీరియల్ బ్లైట్",
+    blast: "బ్లాస్ట్",
+    brownspot: "గోధుమ మచ్చలు",
+    tungro: "టుంగ్రో",
+    "bacterial blight": "బాక్టీరియల్ బ్లైట్",
+    "curl virus": "ఆకు ముడత వైరస్",
+    "healthy leaf": "ఆరోగ్యకరమైన ఆకు",
+    "herbicide growth damage": "కలుపు మందు వల్ల పెరుగుదల నష్టం",
+    "leaf hopper jassids": "లీఫ్ హాపర్ జాసిడ్స్",
+    "leaf redding": "ఆకు ఎర్రబడటం",
+    "leaf variegation": "ఆకు రంగు మారడం",
+    cercospora: "సెర్కోస్పోరా వ్యాధి",
+    healthy: "ఆరోగ్యకరమైన మొక్క",
+    mites_and_trips: "మైట్స్ మరియు త్రిప్స్",
+    nutritional: "పోషక సమస్య",
+    "powdery mildew": "బూడిద తెగులు",
+  },
+};
+
+const offlineGuidance: Partial<
+  Record<
+    DiseaseLanguage,
+    {
+      summary: string;
+      symptoms: Record<string, string>;
+      actions: string[];
+      causes: string[];
+      generalSymptoms: string[];
+      prevention: string[];
+      precautions: string[];
+    }
+  >
+> = {
+  hi: {
+    summary: "यह केवल डिवाइस पर किया गया छवि-आधारित प्रारंभिक परीक्षण है, पुष्टि किया गया निदान नहीं।",
+    symptoms: {
+      "Yellowing leaves": "पत्तियों का पीला होना",
+      "Brown spots": "भूरे धब्बे",
+      Wilting: "मुरझाना",
+      "Rust-like symptoms": "जंग जैसे लक्षण",
+      "Stem lesions": "तने पर घाव",
+    },
+    actions: [
+      "खेत में कई पौधों की जाँच करें और लक्षणों की तुलना स्थानीय कृषि सलाह से करें।",
+      "केवल इस स्क्रीनिंग परिणाम के आधार पर उपचार का निर्णय न लें।",
+      "जैविक उपायों के लिए प्रभावित पौधों और फसल अवशेषों का प्रबंधन स्थानीय कृषि सलाह के अनुसार करें।",
+      "रासायनिक उपचार से पहले रोग की पुष्टि करें; केवल पंजीकृत उत्पाद का लेबल और विशेषज्ञ की सलाह मानें।",
+      "उत्पाद के लेबल या विशेषज्ञ की सलाह के बिना मात्रा का अनुमान न लगाएँ।",
+    ],
+    causes: [
+      "ऐसे लक्षण रोग, कीट, पोषक तत्वों की कमी या पर्यावरणीय तनाव से हो सकते हैं; खेत में पुष्टि करें।",
+    ],
+    generalSymptoms: [
+      "छवि में दिखे लक्षणों की तुलना खेत के कई पौधों से करें।",
+    ],
+    prevention: [
+      "स्थानीय रूप से अनुशंसित फसल प्रबंधन और एकीकृत कीट प्रबंधन अपनाएँ।",
+    ],
+    precautions: [
+      "मॉडल का स्कोर निदान की निश्चितता या प्रमाणित संभावना नहीं है।",
+      "महत्वपूर्ण निर्णयों से पहले स्थानीय कृषि विशेषज्ञ से सलाह लें।",
+      "किसी भी रासायनिक उपचार के लिए पंजीकृत उत्पाद का लेबल और स्थानीय निर्देश मानें।",
+    ],
+  },
+  ta: {
+    summary: "இது சாதனத்தில் செய்யப்பட்ட பட அடிப்படையிலான ஆரம்பத் திரையிடல் மட்டுமே; உறுதிப்படுத்தப்பட்ட நோயறிதல் அல்ல.",
+    symptoms: {
+      "Yellowing leaves": "இலைகள் மஞ்சளாதல்",
+      "Brown spots": "பழுப்பு புள்ளிகள்",
+      Wilting: "வாடுதல்",
+      "Rust-like symptoms": "துரு போன்ற அறிகுறிகள்",
+      "Stem lesions": "தண்டுப் புண்கள்",
+    },
+    actions: [
+      "வயலில் பல செடிகளைப் பரிசோதித்து அறிகுறிகளை உள்ளூர் வேளாண் ஆலோசனையுடன் ஒப்பிடவும்.",
+      "இந்தத் திரையிடல் முடிவை மட்டும் வைத்து சிகிச்சையைத் தீர்மானிக்க வேண்டாம்.",
+      "இயற்கை முறைகளுக்கு, பாதிக்கப்பட்ட செடிகள் மற்றும் பயிர் எச்சங்களை உள்ளூர் வேளாண் ஆலோசனைப்படி கையாளவும்.",
+      "ரசாயன சிகிச்சைக்கு முன் நோயை உறுதிப்படுத்தி, பதிவு செய்யப்பட்ட தயாரிப்பு லேபிளையும் நிபுணர் ஆலோசனையையும் பின்பற்றவும்.",
+      "தயாரிப்பு லேபிள் அல்லது நிபுணர் ஆலோசனை இல்லாமல் அளவை ஊகிக்க வேண்டாம்.",
+    ],
+    causes: [
+      "இத்தகைய அறிகுறிகள் நோய், பூச்சி, ஊட்டச்சத்து குறைபாடு அல்லது சுற்றுச்சூழல் அழுத்தத்தால் ஏற்படலாம்; வயலில் உறுதிப்படுத்தவும்.",
+    ],
+    generalSymptoms: [
+      "படத்தில் தெரியும் அறிகுறிகளை வயலில் உள்ள பல செடிகளுடன் ஒப்பிடவும்.",
+    ],
+    prevention: [
+      "உள்ளூரில் பரிந்துரைக்கப்படும் பயிர் மேலாண்மை மற்றும் ஒருங்கிணைந்த பூச்சி மேலாண்மை முறைகளைப் பின்பற்றவும்.",
+    ],
+    precautions: [
+      "மாதிரி மதிப்பெண் என்பது நோயறிதல் உறுதியையோ சரிபார்க்கப்பட்ட நிகழ்தகவையோ குறிக்காது.",
+      "முக்கிய முடிவுகளுக்கு முன் உள்ளூர் வேளாண் நிபுணரிடம் ஆலோசனை பெறவும்.",
+      "ரசாயன சிகிச்சைக்கு பதிவு செய்யப்பட்ட தயாரிப்பின் லேபிளையும் உள்ளூர் வழிகாட்டுதலையும் பின்பற்றவும்.",
+    ],
+  },
+  te: {
+    summary: "ఇది పరికరంలో చేసిన చిత్రం ఆధారిత ప్రాథమిక స్క్రీనింగ్ మాత్రమే; నిర్ధారిత రోగనిర్ధారణ కాదు.",
+    symptoms: {
+      "Yellowing leaves": "ఆకులు పసుపు రంగులోకి మారడం",
+      "Brown spots": "గోధుమ మచ్చలు",
+      Wilting: "వాడిపోవడం",
+      "Rust-like symptoms": "తుప్పు వంటి లక్షణాలు",
+      "Stem lesions": "కాండంపై గాయాలు",
+    },
+    actions: [
+      "పొలంలోని అనేక మొక్కలను పరిశీలించి, లక్షణాలను స్థానిక వ్యవసాయ సలహాతో పోల్చండి.",
+      "ఈ స్క్రీనింగ్ ఫలితం ఆధారంగా మాత్రమే చికిత్స నిర్ణయం తీసుకోకండి.",
+      "సేంద్రీయ పద్ధతుల కోసం, ప్రభావిత మొక్కలు మరియు పంట అవశేషాలను స్థానిక వ్యవసాయ సలహా ప్రకారం నిర్వహించండి.",
+      "రసాయన చికిత్సకు ముందు వ్యాధిని నిర్ధారించి, రిజిస్టర్డ్ ఉత్పత్తి లేబుల్ మరియు నిపుణుల సలహాను పాటించండి.",
+      "ఉత్పత్తి లేబుల్ లేదా నిపుణుల సలహా లేకుండా మోతాదును ఊహించవద్దు.",
+    ],
+    causes: [
+      "ఇలాంటి లక్షణాలు వ్యాధి, పురుగులు, పోషక లోపం లేదా పర్యావరణ ఒత్తిడి వల్ల రావచ్చు; పొలంలో నిర్ధారించండి.",
+    ],
+    generalSymptoms: [
+      "చిత్రంలో కనిపించే లక్షణాలను పొలంలోని అనేక మొక్కలతో పోల్చి చూడండి.",
+    ],
+    prevention: [
+      "స్థానికంగా సిఫార్సు చేసిన పంట నిర్వహణ మరియు సమగ్ర పురుగు నిర్వహణ పద్ధతులను పాటించండి.",
+    ],
+    precautions: [
+      "మోడల్ స్కోరు రోగనిర్ధారణ నిశ్చితత్వం లేదా ధృవీకరించిన సంభావ్యత కాదు.",
+      "ముఖ్యమైన నిర్ణయాలకు ముందు స్థానిక వ్యవసాయ నిపుణుడిని సంప్రదించండి.",
+      "రసాయన చికిత్సకు రిజిస్టర్డ్ ఉత్పత్తి లేబుల్ మరియు స్థానిక మార్గదర్శకాలను పాటించండి.",
+    ],
+  },
+};
+
 export function localizeDiseaseResult<T extends Record<string, unknown>>(
   result: T,
   language: string,
@@ -222,13 +388,52 @@ export function localizeDiseaseResult<T extends Record<string, unknown>>(
   const labels = getDiseaseLabels(language);
   const status = String(result.status || "uncertain");
   const statusLabel = labels.statuses[status] || labels.statuses.uncertain;
-  const disease = String(
+  const originalDisease = String(
     result.diseaseName || result.disease || result.name || statusLabel,
   );
+  const disease =
+    diseaseNames[language as DiseaseLanguage]?.[originalDisease.toLowerCase()] ||
+    originalDisease;
+  const localizedGuidance =
+    offlineGuidance[language as keyof typeof offlineGuidance];
+  const localizedSymptoms = localizedGuidance && result.offline === true
+    ? (value: unknown) =>
+        Array.isArray(value)
+          ? value.map((item) =>
+              localizedGuidance.symptoms[String(item)] || String(item),
+            )
+          : value
+    : (value: unknown) => value;
   return {
     ...result,
-    ...(language === "en" ? {} : { summary: labels.screeningNote }),
+    ...(language === "en"
+      ? {}
+      : {
+          summary:
+            localizedGuidance?.summary || labels.screeningNote,
+        }),
     disease,
+    diseaseName: disease,
+    ...(localizedGuidance
+      ? {
+          symptoms:
+            result.offline === true
+              ? localizedSymptoms(result.symptoms)
+              : localizedGuidance.generalSymptoms,
+          symptomLabels: localizedSymptoms(result.symptomLabels),
+          candidateDiseases: Array.isArray(result.candidateDiseases)
+            ? result.candidateDiseases.map((item) =>
+                diseaseNames[language as DiseaseLanguage]?.[
+                  String(item).toLowerCase()
+                ] || String(item),
+              )
+            : result.candidateDiseases,
+          possibleCauses: localizedGuidance.causes,
+          recommendedActions: localizedGuidance.actions,
+          prevention: localizedGuidance.prevention,
+          precautions: localizedGuidance.precautions,
+        }
+      : {}),
     statusLabel,
   };
 }

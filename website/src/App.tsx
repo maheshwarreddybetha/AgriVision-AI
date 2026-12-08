@@ -4651,7 +4651,7 @@ useEffect(() => {
               latitude: farm.latitude,
               longitude: farm.longitude,
             })),
-            language,
+            userLanguage: language,
           }),
           signal: controller.signal,
         }
@@ -5421,7 +5421,8 @@ useEffect(() => {
         const offline = await import("./offlineDisease");
         const prediction = await offline.runOfflineDiseaseInference(
           supportedCrop,
-          diseaseImage
+          diseaseImage,
+          language
         );
         const parsedSymptoms = parseCropSymptoms(
           voiceTranscript,
@@ -5440,7 +5441,7 @@ useEffect(() => {
               ? "possible_disease"
               : "uncertain",
           disease: prediction.disease,
-          diseaseName: prediction.disease,
+          diseaseName: prediction.diseaseName,
           confidence: unifiedConfidence,
           imageConfidence: prediction.confidence,
           symptomMatchScore: parsedSymptoms.symptomMatchScore,

@@ -1,4 +1,102 @@
 export type SupportedCrop = "rice" | "cotton" | "chilli";
+export type AppLanguage =
+  | "en"
+  | "as"
+  | "bn"
+  | "brx"
+  | "doi"
+  | "gu"
+  | "hi"
+  | "kn"
+  | "ks"
+  | "kok"
+  | "mai"
+  | "ml"
+  | "mni"
+  | "mr"
+  | "ne"
+  | "or"
+  | "pa"
+  | "sa"
+  | "sat"
+  | "sd"
+  | "ta"
+  | "te"
+  | "ur";
+
+const languageNames: Record<AppLanguage, string> = {
+  en: "English",
+  as: "Assamese",
+  bn: "Bengali",
+  brx: "Bodo",
+  doi: "Dogri",
+  gu: "Gujarati",
+  hi: "Hindi",
+  kn: "Kannada",
+  ks: "Kashmiri",
+  kok: "Konkani",
+  mai: "Maithili",
+  ml: "Malayalam",
+  mni: "Manipuri",
+  mr: "Marathi",
+  ne: "Nepali",
+  or: "Odia",
+  pa: "Punjabi",
+  sa: "Sanskrit",
+  sat: "Santali",
+  sd: "Sindhi",
+  ta: "Tamil",
+  te: "Telugu",
+  ur: "Urdu",
+};
+
+export function getTargetLanguageName(language: string) {
+  return languageNames[language as AppLanguage] || languageNames.en;
+}
+
+export function getTargetLanguageInstruction(language: string) {
+  const code = languageNames[language as AppLanguage] ? language : "en";
+  return `CRITICAL REQUIREMENT: You MUST generate the entire output (including disease identification, causes, organic/chemical treatment steps, preventative care, and dosage guidelines) strictly in the target language: ${getTargetLanguageName(code)} (${code}). Do NOT default to English.`;
+}
+
+export function resolveDiseaseClassNames(
+  value: unknown,
+  language: string,
+  expectedCount: number,
+) {
+  const classDocument =
+    Array.isArray(value)
+      ? { classes: value, localized: {} }
+      : value && typeof value === "object"
+        ? (value as {
+            classes?: unknown;
+            localized?: Record<string, unknown>;
+          })
+        : null;
+  const classes = classDocument?.classes;
+  const localized = classDocument?.localized?.[language];
+  if (
+    !Array.isArray(classes) ||
+    classes.length !== expectedCount ||
+    !classes.every((name) => typeof name === "string")
+  ) {
+    throw new Error("On-device crop model output does not match its labels.");
+  }
+  if (
+    localized !== undefined &&
+    (!Array.isArray(localized) ||
+      localized.length !== expectedCount ||
+      !localized.every((name) => typeof name === "string"))
+  ) {
+    throw new Error("On-device localized crop labels are invalid.");
+  }
+  return {
+    classes: classes as string[],
+    localized:
+      (localized as string[] | undefined) || (classes as string[]),
+  };
+}
+
 export type SymptomId =
   | "yellowing"
   | "brown-spots"

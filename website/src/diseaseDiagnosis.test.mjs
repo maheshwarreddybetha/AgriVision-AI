@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   combineInferenceConfidence,
+  getTargetLanguageInstruction,
+  getTargetLanguageName,
   parseCropSymptoms,
+  resolveDiseaseClassNames,
   shouldPromptVoiceDiagnosis,
 } from "./diseaseDiagnosis.ts";
+import { localizeDiseaseResult } from "./diseaseLocalization.ts";
 
 test("regional symptom parser recognizes Telugu, Hindi, and Tamil keywords", () => {
   const telugu = parseCropSymptoms(
@@ -38,4 +42,55 @@ test("voice prompt activates on low confidence or poor lighting", () => {
   assert.equal(shouldPromptVoiceDiagnosis(69.99, false), true);
   assert.equal(shouldPromptVoiceDiagnosis(90, true), true);
   assert.equal(shouldPromptVoiceDiagnosis(70, false), false);
+});
+
+test("target language instructions include the language name and code", () => {
+  assert.equal(getTargetLanguageName("ta"), "Tamil");
+  assert.match(
+    getTargetLanguageInstruction("te"),
+    /strictly in the target language: Telugu \(te\)\. Do NOT default to English\./
+  );
+  assert.match(
+    getTargetLanguageInstruction("unsupported"),
+    /English \(en\)/
+  );
+});
+
+test("localized offline labels preserve model class order and fall back to canonical names", () => {
+  const labels = resolveDiseaseClassNames(
+    {
+      classes: ["Blast", "Brownspot"],
+      localized: { te: ["బ్లాస్ట్", "గోధుమ మచ్చలు"] },
+    },
+    "te",
+    2
+  );
+  assert.deepEqual(labels.classes, ["Blast", "Brownspot"]);
+  assert.deepEqual(labels.localized, ["బ్లాస్ట్", "గోధుమ మచ్చలు"]);
+  assert.deepEqual(
+    resolveDiseaseClassNames(["Blast", "Brownspot"], "hi", 2).localized,
+    ["Blast", "Brownspot"]
+  );
+  assert.throws(() => resolveDiseaseClassNames(["Blast"], "te", 2));
+});
+
+test("disease result fallback localizes severity and offline guidance", () => {
+  const result = localizeDiseaseResult(
+    {
+      offline: true,
+      status: "possible_disease",
+      disease: "Blast",
+      diseaseName: "బ్లాస్ట్",
+      summary: "English summary",
+      symptoms: ["Yellowing leaves"],
+      recommendedActions: ["English recommendation"],
+      precautions: ["English caution"],
+    },
+    "te"
+  );
+  assert.equal(result.disease, "బ్లాస్ట్");
+  assert.equal(result.statusLabel, "సంభావ్య వ్యాధి");
+  assert.match(result.summary, /ప్రాథమిక స్క్రీనింగ్/);
+  assert.deepEqual(result.symptoms, ["ఆకులు పసుపు రంగులోకి మారడం"]);
+  assert.ok(result.recommendedActions.every((item) => !item.includes("English")));
 });

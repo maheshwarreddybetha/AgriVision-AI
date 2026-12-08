@@ -1,4 +1,4 @@
-const CACHE_NAME = "ayvam-offline-diagnosis-v3";
+const CACHE_NAME = "ayvam-offline-diagnosis-v4";
 const MODEL_ASSETS = [
   "/models/manifest.json",
   "/models/rice_class_names.json",

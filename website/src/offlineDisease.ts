@@ -7,12 +7,14 @@ import {
 import { buildApiUrl } from "./api";
 import {
   inspectImageLighting,
+  resolveDiseaseClassNames,
   type SupportedCrop,
 } from "./diseaseDiagnosis";
 
 export type OfflineDiseaseResult = {
   crop: SupportedCrop;
   disease: string;
+  diseaseName: string;
   confidence: number;
   probabilities: Record<string, number>;
   model: string;
@@ -120,7 +122,8 @@ async function imageToCanvas(file: Blob, width: number, height: number) {
 
 export async function runOfflineDiseaseInference(
   crop: string,
-  file: Blob
+  file: Blob,
+  language: string
 ): Promise<OfflineDiseaseResult> {
   if (!isSupportedCrop(crop)) {
     throw new Error("Offline image screening supports Rice, Cotton, and Chilli.");
@@ -172,14 +175,11 @@ export async function runOfflineDiseaseInference(
     if (!classResponse.ok) {
       throw new Error("On-device crop disease labels are not installed.");
     }
-    const classNames = (await classResponse.json()) as unknown;
-    if (
-      !Array.isArray(classNames) ||
-      classNames.length !== values.length ||
-      !classNames.every((name) => typeof name === "string")
-    ) {
-      throw new Error("On-device crop model output does not match its labels.");
-    }
+    const classNames = resolveDiseaseClassNames(
+      await classResponse.json(),
+      language,
+      values.length
+    );
     if (values.some((value) => !Number.isFinite(value))) {
       throw new Error("On-device model returned invalid prediction values.");
     }
@@ -190,10 +190,11 @@ export async function runOfflineDiseaseInference(
     );
     return {
       crop,
-      disease: classNames[predictedIndex],
+      disease: classNames.classes[predictedIndex],
+      diseaseName: classNames.localized[predictedIndex],
       confidence: Math.round(values[predictedIndex] * 10000) / 100,
       probabilities: Object.fromEntries(
-        classNames.map((name, index) => [
+        classNames.classes.map((name, index) => [
           name,
           Math.round(values[index] * 10000) / 100,
         ])
