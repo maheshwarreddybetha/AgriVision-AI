@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  addOfflineSpeechErrorListener,
+  addOfflineSpeechRecognitionEndedListener,
+  addOfflineSpeechResultListener,
+  getOfflineSpeechStatus,
+  isAndroidOfflineSpeechAvailable,
+  startOfflineRecognition,
+  stopOfflineRecognition,
+} from "../offlineSpeech";
 
 type Props = {
   open: boolean;
@@ -55,20 +64,129 @@ export default function VoiceDiagnosisModal({
   const [isRecording, setIsRecording] = useState(false);
   const [speechError, setSpeechError] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState(language);
+  const [offlineSpeechStatus, setOfflineSpeechStatus] = useState<{
+    recognitionAvailable: boolean;
+    textToSpeechAvailable: boolean;
+  } | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    if (isAndroidOfflineSpeechAvailable()) {
+      void getOfflineSpeechStatus(selectedLanguage).then((status) => {
+        if (active && status) {
+          setOfflineSpeechStatus(status);
+        }
+      }).catch((error: unknown) => {
+        console.error("Could not check Android offline speech:", error);
+        if (active) {
+          setSpeechError("Offline speech capability could not be checked.");
+        }
+      });
+    }
     return () => {
+      active = false;
       recognitionRef.current?.abort();
       recognitionRef.current = null;
+      if (isAndroidOfflineSpeechAvailable()) {
+        void stopOfflineRecognition().catch((error: unknown) => {
+          console.error("Could not stop Android offline speech:", error);
+        });
+      }
+    };
+  }, [open, selectedLanguage]);
+
+  useEffect(() => {
+    if (!open || !isAndroidOfflineSpeechAvailable()) return;
+    let active = true;
+    let resultListener: { remove: () => Promise<void> } | null = null;
+    let errorListener: { remove: () => Promise<void> } | null = null;
+    let endedListener: { remove: () => Promise<void> } | null = null;
+
+    void Promise.all([
+      addOfflineSpeechResultListener((event) => {
+        if (!active || !event.transcript.trim()) return;
+        if (event.isFinal) {
+          setTranscript((current) =>
+            [current.trim(), event.transcript.trim()].filter(Boolean).join(" ")
+          );
+          setInterimTranscript("");
+        } else {
+          setInterimTranscript(event.transcript);
+        }
+      }),
+      addOfflineSpeechErrorListener((event) => {
+        if (!active) return;
+        setSpeechError(event.message);
+        setIsRecording(false);
+        setInterimTranscript("");
+      }),
+      addOfflineSpeechRecognitionEndedListener(() => {
+        if (!active) return;
+        setIsRecording(false);
+        setInterimTranscript("");
+      }),
+    ]).then(([result, error, ended]) => {
+      if (!active) {
+        void result.remove();
+        void error.remove();
+        void ended.remove();
+        return;
+      }
+      resultListener = result;
+      errorListener = error;
+      endedListener = ended;
+    }).catch((error: unknown) => {
+      console.error("Could not subscribe to Android offline speech:", error);
+      if (active) {
+        setSpeechError("Offline speech events could not be initialized.");
+      }
+    });
+
+    return () => {
+      active = false;
+      if (resultListener) void resultListener.remove();
+      if (errorListener) void errorListener.remove();
+      if (endedListener) void endedListener.remove();
     };
   }, [open]);
 
   if (!open) return null;
 
-  const toggleRecording = () => {
+  const toggleRecording = async () => {
     setSpeechError("");
+    if (isAndroidOfflineSpeechAvailable()) {
+      if (isRecording) {
+        try {
+          await stopOfflineRecognition();
+          setIsRecording(false);
+        } catch (error) {
+          console.error("Could not stop Android offline speech:", error);
+          setSpeechError("Offline speech could not be stopped.");
+        }
+        return;
+      }
+      if (!offlineSpeechStatus?.recognitionAvailable) {
+        setSpeechError(
+          "Android on-device speech recognition is unavailable. Install an offline speech pack in Android settings, or type your symptoms."
+        );
+        return;
+      }
+      try {
+        await startOfflineRecognition(selectedLanguage);
+        setIsRecording(true);
+      } catch (error) {
+        console.error("Could not start Android offline speech:", error);
+        setSpeechError(
+          error instanceof Error
+            ? error.message
+            : "Offline speech could not start. Type your symptoms instead."
+        );
+      }
+      return;
+    }
+
     const speechWindow = window as SpeechRecognitionWindow;
     const Recognition =
       speechWindow.SpeechRecognition ||
@@ -132,6 +250,11 @@ export default function VoiceDiagnosisModal({
   const handleClose = () => {
     recognitionRef.current?.stop();
     recognitionRef.current = null;
+    if (isAndroidOfflineSpeechAvailable()) {
+      void stopOfflineRecognition().catch((error: unknown) => {
+        console.error("Could not stop Android offline speech:", error);
+      });
+    }
     setIsRecording(false);
     onClose();
   };
@@ -280,7 +403,20 @@ export default function VoiceDiagnosisModal({
             {speechError}
           </p>
         )}
-        {!navigator.onLine && (
+        {isAndroidOfflineSpeechAvailable() && offlineSpeechStatus && (
+          <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">
+            On-device recognition:{" "}
+            {offlineSpeechStatus.recognitionAvailable
+              ? "available"
+              : "install an Android offline speech pack"}
+            {" · "}
+            Offline voice playback:{" "}
+            {offlineSpeechStatus.textToSpeechAvailable
+              ? "available"
+              : `install a ${languageNames[selectedLanguage]} Android TTS voice`}
+          </p>
+        )}
+        {!isAndroidOfflineSpeechAvailable() && !navigator.onLine && (
           <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">
             Browser speech recognition may require an internet connection.
             Manual symptom entry is available offline.

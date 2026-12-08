@@ -6,6 +6,16 @@ import OnboardingWizard, {
 } from "./OnboardingWizard";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
+import {
+  generateOfflineAssistantResponse,
+  getOfflineAssistantModelStatus,
+  type OfflineAssistantModelStatus,
+} from "./offlineAssistant";
+import {
+  isAndroidOfflineSpeechAvailable,
+  speakOfflineText,
+  stopOfflineSpeaking,
+} from "./offlineSpeech";
 import FertilizerStore from "./components/FertilizerStore";
 import SchemesDirectory from "./components/SchemesDirectory";
 import {
@@ -3644,10 +3654,36 @@ function App() {
     useState<AuthFarmer | null>(null);
       const [isOnline, setIsOnline] = useState(() => navigator.onLine);
       const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [offlineAssistantModelStatus, setOfflineAssistantModelStatus] =
+    useState<OfflineAssistantModelStatus>({
+      state: "not-configured",
+      modelId: null,
+    });
   const [storeRecommendation, setStoreRecommendation] =
     useState<StoreRecommendation | null>(null);
   const [preparingStoreRecommendation, setPreparingStoreRecommendation] =
     useState("");
+
+  useEffect(() => {
+    let active = true;
+    void getOfflineAssistantModelStatus()
+      .then((status) => {
+        if (active) setOfflineAssistantModelStatus(status);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not check the offline assistant model:", error);
+        if (active) {
+          setOfflineAssistantModelStatus({
+            state: "error",
+            modelId: null,
+            message: "Offline model status could not be checked.",
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -3769,6 +3805,8 @@ function App() {
 
   const [chatMessages, setChatMessages] =
     useState<ChatMessage[]>([]);
+  const [assistantSpeechError, setAssistantSpeechError] =
+    useState("");
 
   const [isAIThinking, setIsAIThinking] =
     useState(false);
@@ -4624,6 +4662,25 @@ useEffect(() => {
     setIsAIThinking(true);
 
     try {
+      if (!navigator.onLine) {
+        const reply = await generateOfflineAssistantResponse({
+          message,
+          userLanguage: language,
+          farmContext: farms.map((farm) => ({
+            name: farm.name,
+            crop: farm.crop,
+            location: farm.location,
+            district: farm.district,
+            area: farm.area,
+          })),
+        });
+        setChatMessages((current) => [
+          ...current,
+          { id: Date.now() + 1, role: "ai", text: reply },
+        ]);
+        return;
+      }
+
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 60000);
 
@@ -4703,10 +4760,13 @@ useEffect(() => {
         error
       );
 
-      const actualError = formatBackendError(
-        error,
-        "I couldn't connect to the AYVAM AI backend."
-      );
+      const actualError =
+        !navigator.onLine && error instanceof Error
+          ? error.message
+          : formatBackendError(
+              error,
+              "I couldn't connect to the AYVAM AI backend."
+            );
 
       const errorMessage: ChatMessage = {
         id: Date.now() + 1,
@@ -4727,6 +4787,34 @@ useEffect(() => {
     question: string
   ) => {
     setChatMessage(question);
+  };
+
+  const readAssistantMessage = async (text: string) => {
+    setAssistantSpeechError("");
+    const locale =
+      language === "te" ? "te-IN" :
+      language === "hi" ? "hi-IN" :
+      language === "ta" ? "ta-IN" :
+      "en-IN";
+    try {
+      await speakOfflineText(text, locale);
+    } catch (error) {
+      console.error("Could not read the assistant response aloud:", error);
+      setAssistantSpeechError(
+        error instanceof Error
+          ? error.message
+          : "No offline text-to-speech voice is available for this language."
+      );
+    }
+  };
+
+  const stopAssistantSpeech = async () => {
+    try {
+      await stopOfflineSpeaking();
+    } catch (error) {
+      console.error("Could not stop offline assistant speech:", error);
+      setAssistantSpeechError("Offline voice playback could not be stopped.");
+    }
   };
 
   const openStoreWithRecommendation = (
@@ -5142,7 +5230,25 @@ useEffect(() => {
         </div>
       </div>
 
+      <div
+        role="status"
+        className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      >
+        {offlineAssistantModelStatus.state === "ready"
+          ? `Offline text assistant ready${offlineAssistantModelStatus.modelId ? ` (${offlineAssistantModelStatus.modelId})` : ""}.`
+          : offlineAssistantModelStatus.state === "downloading"
+            ? "Offline text assistant model is downloading."
+            : offlineAssistantModelStatus.state === "error"
+              ? `Offline text assistant unavailable: ${offlineAssistantModelStatus.message || "model error"}.`
+              : "Offline text assistant model not provisioned. Offline image screening is available; Android speech requires installed offline language packs."}
+      </div>
+
       <div className="ai-chat-container">
+        {assistantSpeechError && (
+          <p role="alert" className="mb-3 text-sm text-rose-700">
+            {assistantSpeechError}
+          </p>
+        )}
         <div className="ai-chat-messages">
           {chatMessages.length === 0 && (
             <div className="ai-welcome">
@@ -5235,9 +5341,29 @@ useEffect(() => {
                       }
                     >
                       {message.role === "ai" ? (
-                        <ReactMarkdown>
-                          {message.text}
-                        </ReactMarkdown>
+                        <>
+                          <ReactMarkdown>
+                            {message.text}
+                          </ReactMarkdown>
+                          {isAndroidOfflineSpeechAvailable() && (
+                            <>
+                              <button
+                                type="button"
+                                className="mt-2 text-xs font-semibold underline"
+                                onClick={() => void readAssistantMessage(message.text)}
+                              >
+                                🔊 Read aloud with offline voice
+                              </button>
+                              <button
+                                type="button"
+                                className="ml-3 mt-2 text-xs font-semibold underline"
+                                onClick={() => void stopAssistantSpeech()}
+                              >
+                                Stop voice
+                              </button>
+                            </>
+                          )}
+                        </>
                       ) : (
                         message.text
                       )}
