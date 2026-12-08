@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { buildApiUrl, formatBackendError } from "./api";
+import { apiFetch, buildApiUrl, formatBackendError } from "./api";
 import OnboardingWizard, {
   type OnboardingProfile,
-} from "./OnboardingWizard";
+} from "./components/Auth/OnboardingWizard";
+import { useAuth } from "./components/Auth/authContext";
+import type { AuthFarmer } from "./components/Auth/authStorage";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
 import SoilScanner from "./components/SoilScanner";
@@ -74,17 +76,6 @@ function getSupportedDiseaseCrop(cropName: string): SupportedCrop | null {
   if (normalized === "chilli" || normalized === "chili") return "chilli";
   return null;
 }
-
-type AuthFarmer = {
-  id: string;
-  name: string;
-  username: string;
-  email: string | null;
-  mobile: string | null;
-  language: string;
-  farmLocation: Record<string, unknown>;
-  createdAt: string;
-};
 
 type Farm = {
   id: number;
@@ -3638,6 +3629,12 @@ function migrateLocalStorageKey(
 }
 
 function App() {
+  const {
+    session: authSession,
+    setSession,
+    clearSession,
+    setLanguagePreference,
+  } = useAuth();
   const [activePage, setActivePage] =
     useState("Dashboard");
 
@@ -3656,8 +3653,8 @@ function App() {
     });
 
       // AYVAM AI authentication
-  const [authFarmer, setAuthFarmer] =
-    useState<AuthFarmer | null>(null);
+  const authFarmer: AuthFarmer | null = authSession?.farmer ?? null;
+  const initialAuthSession = useRef(authSession);
       const [isOnline, setIsOnline] = useState(() => navigator.onLine);
       const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [offlineAssistantModelStatus, setOfflineAssistantModelStatus] =
@@ -3755,21 +3752,45 @@ function App() {
   useEffect(() => {
     let cancelled = false;
 
-    const checkAuthSession = async () => {
-      let authenticated = false;
+    const revokePendingSession = async () => {
+      const pendingToken = localStorage.getItem("ayvam-pending-session-logout");
+      if (!pendingToken) return;
       try {
-        const response = await fetch(
+        const response = await apiFetch(buildApiUrl("/api/auth/logout"), {
+          method: "POST",
+          credentials: "include",
+          headers:
+            pendingToken === "cookie-only"
+              ? undefined
+              : { Authorization: `Bearer ${pendingToken}` },
+        });
+        if (response.ok) {
+          localStorage.removeItem("ayvam-pending-session-logout");
+        }
+      } catch (error) {
+        console.error("Could not finish the pending AYVAM logout:", error);
+      }
+    };
+
+    const checkAuthSession = async () => {
+      let authenticated = Boolean(initialAuthSession.current?.farmer);
+      try {
+        await revokePendingSession();
+        const response = await apiFetch(
           buildApiUrl("/api/auth/me"),
           {
             method: "GET",
             credentials: "include",
+            headers: initialAuthSession.current?.token
+              ? { Authorization: `Bearer ${initialAuthSession.current.token}` }
+              : undefined,
           }
         );
 
         const data = await response.json();
 
         if (!cancelled && response.ok && data.success) {
-          setAuthFarmer(data.farmer);
+          setSession(data.farmer, data.sessionToken);
           authenticated = true;
           const farmerLanguage = data.farmer?.language;
           if (
@@ -3779,6 +3800,9 @@ function App() {
           ) {
             setLanguage(farmerLanguage as Language);
           }
+        } else if (!cancelled && response.status === 401) {
+          clearSession();
+          authenticated = false;
         }
       } catch (error) {
         console.error(
@@ -3799,12 +3823,15 @@ function App() {
       }
     };
 
+    const handleOnlineForLogout = () => void revokePendingSession();
+    window.addEventListener("online", handleOnlineForLogout);
     checkAuthSession();
 
     return () => {
       cancelled = true;
+      window.removeEventListener("online", handleOnlineForLogout);
     };
-  }, []);
+  }, [clearSession, setSession]);
 
   const [chatMessage, setChatMessage] =
     useState("");
@@ -4209,7 +4236,8 @@ function App() {
       "ayvam-language",
       language
     );
-  }, [language]);
+    setLanguagePreference(language);
+  }, [language, setLanguagePreference]);
 
   useEffect(() => {
     localStorage.setItem(
@@ -4512,7 +4540,7 @@ const loadWeather = async (farm: Farm) => {
   setWeatherError("");
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       buildApiUrl(
         `/api/weather?latitude=${encodeURIComponent(
           farm.latitude
@@ -4690,7 +4718,7 @@ useEffect(() => {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 60000);
 
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/chat"),
         {
           method: "POST",
@@ -4849,7 +4877,7 @@ useEffect(() => {
     setPreparingStoreRecommendation(crop);
     setCropAIError("");
     try {
-      const response = await fetch(buildApiUrl("/api/fertilizer-guide"), {
+      const response = await apiFetch(buildApiUrl("/api/fertilizer-guide"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -5672,7 +5700,7 @@ useEffect(() => {
         JSON.stringify(farmContextPayload)
       );
 
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/disease-detection"),
         {
           method: "POST",
@@ -5836,7 +5864,7 @@ useEffect(() => {
       selectedFarm?.longitude !== undefined
     ) {
       try {
-        const weatherResponse = await fetch(
+        const weatherResponse = await apiFetch(
           buildApiUrl(
             `/api/weather?latitude=${encodeURIComponent(
               selectedFarm.latitude
@@ -5861,7 +5889,7 @@ useEffect(() => {
     }
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/fertilizer-guide"),
         {
           method: "POST",
@@ -5942,7 +5970,7 @@ useEffect(() => {
     setCropAIResult(null);
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/crop-recommendation"),
         {
           method: "POST",
@@ -8671,7 +8699,7 @@ const renderWeatherPage = () => {
     setDailyReportError("");
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/daily-farm-report"),
         {
           method: "POST",
@@ -9077,7 +9105,7 @@ const renderWeatherPage = () => {
     setSmartAlertsError("");
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/smart-alerts"),
         {
           method: "POST",
@@ -9148,7 +9176,7 @@ const renderWeatherPage = () => {
     setFarmIntelligenceError("");
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/farm-intelligence"),
         {
           method: "POST",
@@ -10052,27 +10080,35 @@ const renderWeatherPage = () => {
 
     // AYVAM AI farmer login
       // AYVAM AI farmer logout
-  const handleLogout = async () => {
+  const handleLogout = async (switchUser = false) => {
     try {
-      const response = await fetch(
-        buildApiUrl("/api/auth/logout"),
-        {
+      if (navigator.onLine) {
+        const response = await apiFetch(buildApiUrl("/api/auth/logout"), {
           method: "POST",
           credentials: "include",
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Logout request failed");
+          headers: authSession?.token
+            ? { Authorization: `Bearer ${authSession.token}` }
+            : undefined,
+        });
+        if (!response.ok) throw new Error("Logout request failed");
+        localStorage.removeItem("ayvam-pending-session-logout");
+      } else {
+        localStorage.setItem(
+          "ayvam-pending-session-logout",
+          authSession?.token || "cookie-only"
+        );
       }
 
-      setAuthFarmer(null);
+      clearSession();
       setShowAccountMenu(false);
       setAuthPassword("");
       setAuthUsername("");
       setAuthError("");
       setShowAuthModal(false);
-
+      if (switchUser) {
+        setAuthMode("login");
+        setShowAuthModal(true);
+      }
     } catch (error) {
       console.error("Logout error:", error);
       alert("Unable to logout. Please try again.");
@@ -10089,7 +10125,7 @@ const renderWeatherPage = () => {
     setAuthSubmitting(true);
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/auth/login"),
         {
           method: "POST",
@@ -10113,7 +10149,7 @@ const renderWeatherPage = () => {
         return;
       }
 
-      setAuthFarmer(data.farmer);
+      setSession(data.farmer, data.sessionToken);
       setShowOnboarding(false);
       localStorage.setItem("ayvam-onboarding-complete", "true");
       setShowAuthModal(false);
@@ -10353,7 +10389,7 @@ const renderWeatherPage = () => {
 
       <button
         type="button"
-        onClick={handleLogout}
+        onClick={() => void handleLogout()}
         style={{
           width: "100%",
           display: "flex",
@@ -11131,9 +11167,10 @@ const renderWeatherPage = () => {
           }
           onComplete={(
             farmer,
-            profile: OnboardingProfile
+            profile: OnboardingProfile,
+            sessionToken
           ) => {
-            setAuthFarmer(farmer);
+            setSession(farmer, sessionToken);
             setShowOnboarding(false);
             setShowAuthModal(false);
             setLanguage(profile.language as Language);

@@ -41,3 +41,30 @@ test("email OTP and signup compatibility paths share the canonical handlers", ()
     }
   }
 });
+
+test("username availability supports the GET query route and legacy POST route", () => {
+  const routes = registerRoutes();
+  const getHandler = routes.get("GET /api/auth/check-username");
+  assert.equal(typeof getHandler, "function");
+  assert.equal(
+    getHandler,
+    routes.get("POST /api/auth/check-username")
+  );
+
+  let status = 200;
+  let body;
+  getHandler(
+    { query: { u: "invalid-name" }, body: {} },
+    {
+      status(code) {
+        status = code;
+        return this;
+      },
+      json(value) {
+        body = value;
+      },
+    }
+  );
+  assert.equal(status, 400);
+  assert.equal(body.available, false);
+});

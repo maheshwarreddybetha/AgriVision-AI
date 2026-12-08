@@ -1,14 +1,17 @@
 import {
-  GoogleAuthProvider,
   RecaptchaVerifier,
   signInWithPhoneNumber,
-  signInWithPopup,
   type ConfirmationResult,
   type User,
 } from "firebase/auth";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { buildApiUrl } from "./api";
-import { firebaseAuth, isFirebaseConfigured } from "./firebase";
+import { apiFetch, buildApiUrl } from "../../api";
+import { firebaseAuth, isFirebaseConfigured } from "../../firebase";
+import OtpCodeInput from "./OtpCodeInput";
+import {
+  isValidUsername,
+  onboardingLanguages,
+} from "./authValidation";
 
 export type OnboardingLanguage = {
   code: string;
@@ -28,6 +31,9 @@ export type OnboardingProfile = {
     locality: string;
     latitude: number | null;
     longitude: number | null;
+    crop: "Rice" | "Cotton" | "Chilli";
+    landSize: number;
+    landUnit: "acres" | "hectares";
   };
 };
 
@@ -47,12 +53,19 @@ type Props = {
   initialLanguage: string;
   darkMode: boolean;
   onLanguageChange: (language: string) => void;
-  onComplete: (farmer: FarmerSession, profile: OnboardingProfile) => void;
+  onComplete: (
+    farmer: FarmerSession,
+    profile: OnboardingProfile,
+    sessionToken?: string
+  ) => void;
   onExistingLogin: () => void;
   onDismiss: () => void;
 };
 
 type LocationLevel = "state" | "district" | "block" | "village";
+type AuthIntent = "signin" | "signup";
+type AuthMethod = "email" | "phone" | "google";
+type ProfileSection = "identity" | "farm";
 type LocationOptions = Record<LocationLevel, string[]>;
 type FormLocation = OnboardingProfile["location"];
 
@@ -72,6 +85,9 @@ const emptyLocation: FormLocation = {
   locality: "",
   latitude: null,
   longitude: null,
+  crop: "Rice",
+  landSize: 1,
+  landUnit: "acres",
 };
 
 function messageForFirebaseError(error: unknown) {
@@ -121,6 +137,10 @@ export default function OnboardingWizard({
   onDismiss,
 }: Props) {
   const [step, setStep] = useState(0);
+  const [authIntent, setAuthIntent] = useState<AuthIntent>("signup");
+  const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
+  const [profileSection, setProfileSection] =
+    useState<ProfileSection>("identity");
   const [language, setLanguage] = useState(initialLanguage);
   const [user, setUser] = useState<User | null>(null);
   const [phone, setPhone] = useState("");
@@ -129,6 +149,7 @@ export default function OnboardingWizard({
   const [emailOtp, setEmailOtp] = useState("");
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
+  const [resendCountdown, setResendCountdown] = useState(0);
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [recaptcha, setRecaptcha] = useState<RecaptchaVerifier | null>(null);
   const recaptchaContainerId = `ayvam-recaptcha-${useId().replace(/:/g, "")}`;
@@ -150,7 +171,7 @@ export default function OnboardingWizard({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const usernameValid = /^[a-z0-9_]{3,24}$/.test(username);
+  const usernameValid = isValidUsername(username);
   const canContinueUsername =
     usernameValid &&
     usernameStatus === "available" &&
@@ -163,7 +184,11 @@ export default function OnboardingWizard({
         location.state &&
         location.district &&
         location.block &&
-        location.village
+        location.village &&
+        location.crop &&
+        (location.landUnit === "acres" || location.landUnit === "hectares") &&
+        Number.isFinite(location.landSize) &&
+        location.landSize > 0
     );
 
   const fetchLocationOptions = useCallback(async (
@@ -174,7 +199,7 @@ export default function OnboardingWizard({
     if (parent.state) params.set("state", parent.state);
     if (parent.district) params.set("district", parent.district);
     if (parent.block) params.set("block", parent.block);
-    const response = await fetch(
+    const response = await apiFetch(
       buildApiUrl(`/api/locations/india?${params.toString()}`)
     );
     const data = await response.json();
@@ -209,18 +234,27 @@ export default function OnboardingWizard({
   }, [fetchLocationOptions, step]);
 
   useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = window.setTimeout(
+      () => setResendCountdown((current) => Math.max(0, current - 1)),
+      1000
+    );
+    return () => window.clearTimeout(timer);
+  }, [resendCountdown]);
+
+  useEffect(() => {
     if (!usernameValid) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setUsernameStatus("checking");
       try {
-        const response = await fetch(buildApiUrl("/api/auth/check-username"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username }),
-          signal: controller.signal,
-        });
+        const response = await apiFetch(
+          buildApiUrl(
+            `/api/auth/check-username?u=${encodeURIComponent(username)}`
+          ),
+          { signal: controller.signal }
+        );
         const data = await response.json();
         if (!response.ok || !data.success) {
           throw new Error(data.message || "Username could not be checked.");
@@ -292,27 +326,77 @@ export default function OnboardingWizard({
     if (block) void updateLocationOptions("village", next);
   };
 
-  const continueWithGoogle = async () => {
-    if (!firebaseAuth) {
-      setError("Firebase is not configured for this app. See website/.env.example.");
-      return;
-    }
-    setError("");
-    setIsSubmitting(true);
-    try {
-      const result = await signInWithPopup(
-        firebaseAuth,
-        new GoogleAuthProvider()
-      );
-      acceptFirebaseUser(result.user);
-    } catch (authError) {
-      setError(messageForFirebaseError(authError));
-    } finally {
-      setIsSubmitting(false);
-    }
+  const finishSignIn = (data: {
+    farmer: FarmerSession;
+    sessionToken?: string;
+  }) => {
+    const savedLocation = data.farmer.farmLocation || {};
+    const savedCrop = savedLocation.crop;
+    const profile: OnboardingProfile = {
+      name: data.farmer.name,
+      username: data.farmer.username,
+      language: data.farmer.language || language,
+      location: {
+        country: String(savedLocation.country || "India"),
+        state: String(savedLocation.state || ""),
+        district: String(savedLocation.district || ""),
+        block: String(savedLocation.block || ""),
+        village: String(savedLocation.village || ""),
+        locality: String(savedLocation.locality || ""),
+        latitude:
+          typeof savedLocation.latitude === "number"
+            ? savedLocation.latitude
+            : null,
+        longitude:
+          typeof savedLocation.longitude === "number"
+            ? savedLocation.longitude
+            : null,
+        crop:
+          savedCrop === "Cotton" || savedCrop === "Chilli"
+            ? savedCrop
+            : "Rice",
+        landSize:
+          typeof savedLocation.landSize === "number" &&
+          savedLocation.landSize > 0
+            ? savedLocation.landSize
+            : 1,
+        landUnit: savedLocation.landUnit === "hectares" ? "hectares" : "acres",
+      },
+    };
+    onLanguageChange(profile.language);
+    onComplete(data.farmer, profile, data.sessionToken);
   };
 
-  const acceptFirebaseUser = (firebaseUser: User) => {
+  const acceptFirebaseUser = async (firebaseUser: User) => {
+    if (authIntent === "signin") {
+      setIsSubmitting(true);
+      try {
+        const response = await apiFetch(buildApiUrl("/api/auth/firebase-session"), {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            idToken: await firebaseUser.getIdToken(),
+            intent: "login",
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success || !data.farmer) {
+          throw new Error(data.message || "Phone sign-in failed.");
+        }
+        finishSignIn(data);
+      } catch (authError) {
+        setError(
+          authError instanceof Error
+            ? authError.message
+            : "Phone sign-in failed."
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     setUser(firebaseUser);
     setEmailVerificationToken("");
     const displayName = firebaseUser.displayName?.trim() || "";
@@ -327,7 +411,8 @@ export default function OnboardingWizard({
     setUsername(suggested.length >= 3 ? suggested : "");
     setError("");
     setNotice("");
-    setStep(2);
+    setProfileSection("identity");
+    setStep(3);
   };
 
   const sendPhoneOtp = async () => {
@@ -356,6 +441,9 @@ export default function OnboardingWizard({
         verifier
       );
       setConfirmation(result);
+      setOtp("");
+      setResendCountdown(60);
+      setStep(2);
       setNotice("Verification code sent. Check your phone.");
     } catch (authError) {
       setError(messageForFirebaseError(authError));
@@ -376,7 +464,7 @@ export default function OnboardingWizard({
     setIsSubmitting(true);
     try {
       const result = await confirmation.confirm(otp.trim());
-      acceptFirebaseUser(result.user);
+      await acceptFirebaseUser(result.user);
     } catch (authError) {
       setError(messageForFirebaseError(authError));
     } finally {
@@ -395,7 +483,7 @@ export default function OnboardingWizard({
     setNotice("");
     setIsSendingEmailOtp(true);
     try {
-      const response = await fetch(buildApiUrl("/api/auth/email-otp/request"), {
+      const response = await apiFetch(buildApiUrl("/api/auth/send-email-otp"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: normalizedEmail }),
@@ -407,6 +495,8 @@ export default function OnboardingWizard({
       setEmail(normalizedEmail);
       setEmailOtpSent(true);
       setEmailOtp("");
+      setResendCountdown(60);
+      setStep(2);
       const developmentCode = String(data.developmentCode || "");
       setNotice(
         developmentCode
@@ -434,7 +524,7 @@ export default function OnboardingWizard({
     setError("");
     setIsSubmitting(true);
     try {
-      const response = await fetch(buildApiUrl("/api/auth/email-otp/verify"), {
+      const response = await apiFetch(buildApiUrl("/api/auth/email-otp/verify"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: normalizedEmail, code: emailOtp.trim() }),
@@ -443,12 +533,30 @@ export default function OnboardingWizard({
       if (!response.ok || !data.success || !data.verificationToken) {
         throw new Error(data.message || "Email verification failed.");
       }
-      setEmailVerificationToken(data.verificationToken);
-      setEmail(normalizedEmail);
-      setName((current) => current || normalizedEmail.split("@")[0]);
-      setUser(null);
-      setNotice("Email verified. Continue setting up your farmer profile.");
-      setStep(2);
+      if (authIntent === "signin") {
+        const loginResponse = await apiFetch(buildApiUrl("/api/auth/login"), {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            verificationToken: data.verificationToken,
+          }),
+        });
+        const loginData = await loginResponse.json();
+        if (!loginResponse.ok || !loginData.success || !loginData.farmer) {
+          throw new Error(loginData.message || "Email sign-in failed.");
+        }
+        finishSignIn(loginData);
+      } else {
+        setEmailVerificationToken(data.verificationToken);
+        setEmail(normalizedEmail);
+        setName((current) => current || normalizedEmail.split("@")[0]);
+        setUser(null);
+        setNotice("Email verified. Continue setting up your farmer profile.");
+        setProfileSection("identity");
+        setStep(3);
+      }
     } catch (emailError) {
       setError(
         emailError instanceof Error
@@ -471,7 +579,7 @@ export default function OnboardingWizard({
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
         try {
-          const response = await fetch(
+          const response = await apiFetch(
             buildApiUrl(
               `/api/locations/reverse?latitude=${encodeURIComponent(
                 coords.latitude
@@ -592,7 +700,7 @@ export default function OnboardingWizard({
               farmLocation: profile.location,
             },
           };
-      const response = await fetch(buildApiUrl(registration.endpoint), {
+      const response = await apiFetch(buildApiUrl(registration.endpoint), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -606,7 +714,11 @@ export default function OnboardingWizard({
       localStorage.setItem("ayvam-onboarding-complete", "true");
       localStorage.setItem("ayvam-onboarding-profile", JSON.stringify(profile));
       onLanguageChange(language);
-      onComplete(data.farmer as FarmerSession, profile);
+      onComplete(
+        data.farmer as FarmerSession,
+        profile,
+        typeof data.sessionToken === "string" ? data.sessionToken : undefined
+      );
     } catch (completionError) {
       setError(
         completionError instanceof Error
@@ -627,6 +739,14 @@ export default function OnboardingWizard({
   const backStep = () => {
     setError("");
     setNotice("");
+    if (step === 3 && profileSection === "farm") {
+      setProfileSection("identity");
+      return;
+    }
+    if (step === 3) {
+      setStep(1);
+      return;
+    }
     setStep((current) => Math.max(current - 1, 0));
   };
 
@@ -679,7 +799,7 @@ export default function OnboardingWizard({
           </div>
         </div>
 
-        <div key={step} className="ayvam-onboarding-step px-6 py-6 sm:px-9 sm:py-8">
+        <div key={`${step}-${profileSection}`} className="ayvam-onboarding-step px-6 py-6 sm:px-9 sm:py-8">
           {step === 0 && (
             <div>
               <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
@@ -692,7 +812,22 @@ export default function OnboardingWizard({
                 Select the language you’re most comfortable using.
               </p>
               <div className="mt-6 grid max-h-[42vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
-                {languages.map((option) => {
+                {languages
+                  .filter((option) =>
+                    onboardingLanguages.includes(
+                      option.code as (typeof onboardingLanguages)[number]
+                    )
+                  )
+                  .sort(
+                    (left, right) =>
+                      onboardingLanguages.indexOf(
+                        left.code as (typeof onboardingLanguages)[number]
+                      ) -
+                      onboardingLanguages.indexOf(
+                        right.code as (typeof onboardingLanguages)[number]
+                      )
+                  )
+                  .map((option) => {
                   const selected = language === option.code;
                   return (
                     <button
@@ -717,7 +852,7 @@ export default function OnboardingWizard({
                       </span>
                     </button>
                   );
-                })}
+                  })}
               </div>
             </div>
           )}
@@ -728,37 +863,68 @@ export default function OnboardingWizard({
                 Secure sign-in
               </p>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
-                {isFirebaseConfigured
-                  ? "Choose how to continue"
-                  : "Verify your email"}
+                Sign in or create an account
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                {isFirebaseConfigured
-                  ? "Verify your email or phone before creating a new account."
-                  : "Use a one-time email code to verify your account and continue."}
+                Choose whether to sign in or create an account, then verify by email or phone.
               </p>
 
-              <div
-                className="mt-6 grid gap-4 sm:grid-cols-2"
-                hidden={!isFirebaseConfigured}
-              >
-                <button
-                  type="button"
-                  disabled={isSubmitting || !isFirebaseConfigured}
-                  onClick={() => void continueWithGoogle()}
-                  className="flex min-h-36 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-5 text-center transition hover:border-emerald-500 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
-                >
-                  <span className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-xl font-bold text-blue-600 dark:bg-slate-800">
-                    G
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
-                    Continue with Google
-                  </span>
-                  <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Google account sign-in
-                  </span>
-                </button>
+              <div className="mt-5 grid grid-cols-2 gap-3" role="group" aria-label="Account action">
+                {([
+                  ["signin", "Sign In"],
+                  ["signup", "Create New Account"],
+                ] as const).map(([intent, label]) => (
+                  <button
+                    key={intent}
+                    type="button"
+                    aria-pressed={authIntent === intent}
+                    onClick={() => {
+                      setAuthIntent(intent);
+                      setError("");
+                      setNotice("");
+                    }}
+                    className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${
+                      authIntent === intent
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-950/50 dark:text-emerald-100"
+                        : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
+              <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Verification method">
+                {([
+                  ["email", "Email OTP"],
+                  ["phone", "Phone OTP"],
+                  ["google", "Google"],
+                ] as const).map(([method, label]) => (
+                  <button
+                    key={method}
+                    type="button"
+                    aria-pressed={authMethod === method}
+                    disabled={method === "phone" && !isFirebaseConfigured}
+                    onClick={() => {
+                      setAuthMethod(method);
+                      setError("");
+                      setNotice("");
+                    }}
+                    className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                      authMethod === method
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-950/50 dark:text-emerald-100"
+                        : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                className="mt-6 grid gap-4"
+                hidden={!isFirebaseConfigured || authMethod !== "phone"}
+              >
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
                   <label
                     htmlFor="ayvam-onboarding-phone"
@@ -777,57 +943,37 @@ export default function OnboardingWizard({
                     className={inputClass}
                     disabled={Boolean(confirmation) || !isFirebaseConfigured}
                   />
-                  {!confirmation ? (
+                  <button
+                    type="button"
+                    disabled={
+                      isSendingOtp ||
+                      !isFirebaseConfigured ||
+                      (Boolean(confirmation) && resendCountdown > 0)
+                    }
+                    onClick={() => void sendPhoneOtp()}
+                    className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isSendingOtp
+                      ? "Sending code…"
+                      : confirmation
+                        ? resendCountdown > 0
+                          ? `Resend code in ${resendCountdown}s`
+                          : "Resend phone OTP"
+                        : "Send phone OTP"}
+                  </button>
+                  {confirmation && (
                     <button
                       type="button"
-                      disabled={isSendingOtp || !isFirebaseConfigured}
-                      onClick={() => void sendPhoneOtp()}
-                      className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="mt-2 w-full text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                      onClick={() => {
+                        setConfirmation(null);
+                        setOtp("");
+                        setNotice("");
+                        setError("");
+                      }}
                     >
-                      {isSendingOtp ? "Sending code…" : "Send OTP"}
+                      Change phone number
                     </button>
-                  ) : (
-                    <>
-                      <label
-                        htmlFor="ayvam-onboarding-otp"
-                        className="mb-2 mt-3 block text-sm font-semibold text-slate-800 dark:text-slate-100"
-                      >
-                        6-digit verification code
-                      </label>
-                      <input
-                        id="ayvam-onboarding-otp"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        placeholder="123456"
-                        value={otp}
-                        onChange={(event) =>
-                          setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))
-                        }
-                        className={inputClass}
-                      />
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        onClick={() => void verifyPhoneOtp()}
-                        className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
-                      >
-                        {isSubmitting ? "Verifying…" : "Verify phone"}
-                      </button>
-                      <button
-                        type="button"
-                        className="mt-2 w-full text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
-                        onClick={() => {
-                          setConfirmation(null);
-                          setOtp("");
-                          setNotice("");
-                          setError("");
-                        }}
-                      >
-                        Change phone number
-                      </button>
-                    </>
                   )}
                   <div id={recaptchaContainerId} />
                   {recaptcha && (
@@ -837,16 +983,27 @@ export default function OnboardingWizard({
               </div>
               <p
                 className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400"
-                hidden={!isFirebaseConfigured}
+                hidden={!isFirebaseConfigured || authMethod !== "phone"}
               >
                 Phone sign-in may send an SMS and incur carrier charges.
               </p>
+              {authMethod === "google" && (
+                <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+                  <p className="font-semibold text-slate-800 dark:text-slate-100">
+                    Google Sign-In
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    This sign-in option is coming soon.
+                  </p>
+                </div>
+              )}
               <div
                 className={`rounded-2xl border bg-white p-5 dark:bg-slate-900 ${
                   isFirebaseConfigured
                     ? "mt-5 border-slate-200 dark:border-slate-700"
                     : "mx-auto mt-6 max-w-xl border-emerald-200 shadow-sm dark:border-emerald-900"
                 }`}
+                hidden={authMethod !== "email"}
               >
                 <label
                   htmlFor="ayvam-onboarding-email"
@@ -878,37 +1035,22 @@ export default function OnboardingWizard({
                     {isSendingEmailOtp ? "Sending code…" : "Send email OTP"}
                   </button>
                 ) : (
-                  <>
-                    <label
-                      htmlFor="ayvam-onboarding-email-otp"
-                      className="mb-2 mt-3 block text-sm font-semibold text-slate-800 dark:text-slate-100"
-                    >
-                      6-digit email verification code
-                    </label>
-                    <input
-                      id="ayvam-onboarding-email-otp"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      placeholder="123456"
-                      value={emailOtp}
-                      onChange={(event) =>
-                        setEmailOtp(event.target.value.replace(/\D/g, "").slice(0, 6))
-                      }
-                      className={inputClass}
-                    />
+                  <div className="mt-3 space-y-2">
                     <button
                       type="button"
-                      disabled={isSubmitting}
-                      onClick={() => void verifyEmailOtp()}
-                      className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
+                      disabled={isSendingEmailOtp || resendCountdown > 0}
+                      onClick={() => void sendEmailOtp()}
+                      className="w-full rounded-xl border border-emerald-700 px-4 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-200"
                     >
-                      {isSubmitting ? "Verifying…" : "Verify email"}
+                      {isSendingEmailOtp
+                        ? "Sending code…"
+                        : resendCountdown > 0
+                          ? `Resend code in ${resendCountdown}s`
+                          : "Resend email OTP"}
                     </button>
                     <button
                       type="button"
-                      className="mt-2 w-full text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                      className="w-full text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
                       onClick={() => {
                         setEmailOtpSent(false);
                         setEmailOtp("");
@@ -919,20 +1061,97 @@ export default function OnboardingWizard({
                     >
                       Change email address
                     </button>
-                  </>
+                  </div>
                 )}
               </div>
               <button
                 type="button"
+                hidden={authIntent !== "signin"}
                 onClick={onExistingLogin}
                 className="mt-3 block w-full text-center text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
               >
-                Have an existing AYVAM username and password? Sign in
+                Use username and password instead
               </button>
             </div>
           )}
 
           {step === 2 && (
+            <div className="mx-auto max-w-xl">
+              <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                Verify your account
+              </p>
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
+                Enter the 6-digit code
+              </h1>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                {authMethod === "email"
+                  ? `We sent a verification code to ${email}.`
+                  : `We sent a verification code to ${phone}.`}
+              </p>
+              <div className="mt-7">
+                <OtpCodeInput
+                  value={authMethod === "email" ? emailOtp : otp}
+                  onChange={authMethod === "email" ? setEmailOtp : setOtp}
+                  label="Verification code"
+                  disabled={isSubmitting}
+                />
+              </div>
+              <div id={recaptchaContainerId} />
+              {error && (
+                <p className="mt-4 text-sm text-rose-600" role="alert">
+                  {error}
+                </p>
+              )}
+              {notice && (
+                <p className="mt-4 text-sm text-sky-700 dark:text-sky-300" role="status">
+                  {notice}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={isSubmitting || (authMethod === "phone" && !confirmation)}
+                onClick={() =>
+                  void (authMethod === "email" ? verifyEmailOtp() : verifyPhoneOtp())
+                }
+                className="mt-6 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSubmitting
+                  ? "Verifying…"
+                  : authIntent === "signin"
+                    ? "Verify and sign in"
+                    : "Verify and continue"}
+              </button>
+              <button
+                type="button"
+                disabled={resendCountdown > 0 || isSendingEmailOtp || isSendingOtp}
+                onClick={() =>
+                  void (authMethod === "email" ? sendEmailOtp() : sendPhoneOtp())
+                }
+                className="mt-3 w-full text-sm font-medium text-emerald-700 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-300"
+              >
+                {resendCountdown > 0
+                  ? `Resend code in ${resendCountdown}s`
+                  : "Resend code"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep(1);
+                  setEmailOtpSent(false);
+                  setConfirmation(null);
+                  setOtp("");
+                  setEmailOtp("");
+                  setError("");
+                  setNotice("");
+                }}
+                className="mt-2 w-full text-sm text-slate-500 hover:underline dark:text-slate-400"
+              >
+                Change email or phone number
+              </button>
+            </div>
+          )}
+
+          {step === 3 && profileSection === "identity" && (
             <div>
               <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                 Your farmer profile
@@ -1068,7 +1287,7 @@ export default function OnboardingWizard({
             </div>
           )}
 
-          {step === 3 && (
+          {step === 3 && profileSection === "farm" && (
             <div>
               <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                 Personalize your experience
@@ -1167,6 +1386,76 @@ export default function OnboardingWizard({
                   />
                 </div>
               </div>
+              <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="ayvam-primary-crop"
+                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    Primary crop
+                  </label>
+                  <select
+                    id="ayvam-primary-crop"
+                    value={location.crop}
+                    onChange={(event) =>
+                      setLocation((current) => ({
+                        ...current,
+                        crop: event.target.value as "Rice" | "Cotton" | "Chilli",
+                      }))
+                    }
+                    className={selectClass}
+                  >
+                    <option value="Rice">Rice</option>
+                    <option value="Cotton">Cotton</option>
+                    <option value="Chilli">Chilli</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="ayvam-land-size"
+                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    Land size
+                  </label>
+                  <input
+                    id="ayvam-land-size"
+                    type="number"
+                    min="0.01"
+                    max="100000"
+                    step="any"
+                    value={location.landSize}
+                    onChange={(event) =>
+                      setLocation((current) => ({
+                        ...current,
+                        landSize: Number(event.target.value),
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="ayvam-land-unit"
+                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    Land unit
+                  </label>
+                  <select
+                    id="ayvam-land-unit"
+                    value={location.landUnit}
+                    onChange={(event) =>
+                      setLocation((current) => ({
+                        ...current,
+                        landUnit: event.target.value as "acres" | "hectares",
+                      }))
+                    }
+                    className={selectClass}
+                  >
+                    <option value="acres">Acres</option>
+                    <option value="hectares">Hectares</option>
+                  </select>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1213,17 +1502,21 @@ export default function OnboardingWizard({
                 Next →
               </button>
             )}
-            {step === 2 && (
+            {step === 3 && profileSection === "identity" && (
               <button
                 type="button"
                 disabled={!canContinueUsername || name.trim().length < 2}
-                onClick={nextStep}
+                onClick={() => {
+                  setError("");
+                  setNotice("");
+                  setProfileSection("farm");
+                }}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Next →
+                Continue to farm details →
               </button>
             )}
-            {step === 3 && (
+            {step === 3 && profileSection === "farm" && (
               <button
                 type="button"
                 disabled={
@@ -1238,7 +1531,7 @@ export default function OnboardingWizard({
               </button>
             )}
           </div>
-          {step === 3 && isLoadingLocations && (
+          {step === 3 && profileSection === "farm" && isLoadingLocations && (
             <p className="mt-3 text-right text-xs text-slate-500" role="status">
               Loading location options…
             </p>

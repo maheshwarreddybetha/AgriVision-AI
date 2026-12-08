@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { buildApiUrl, formatBackendError } from "../api";
+import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 
 type FarmerFarm = {
   id: number;
@@ -109,7 +109,7 @@ export default function SchemesDirectory({
       return;
     }
     let active = true;
-    fetch(buildApiUrl(`/api/schemes${query ? `?${query}` : ""}`), {
+    apiFetch(buildApiUrl(`/api/schemes${query ? `?${query}` : ""}`), {
       credentials: "include",
     })
       .then(async (response) => {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { buildApiUrl, formatBackendError } from "../api";
+import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 import AlertsDashboard from "./AlertsDashboard";
 
 type AlertCategory = "weather" | "disease" | "dailyReports" | "reminders";
@@ -108,7 +108,7 @@ export default function WhatsAppAlertsModal({
     let active = true;
     const loadPreferences = async () => {
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           buildApiUrl(
             `/api/whatsapp/settings/${encodeURIComponent(farmerId)}`
           ),
@@ -176,7 +176,7 @@ export default function WhatsAppAlertsModal({
     setIsSaving(true);
     setNotice(null);
     try {
-      const response = await fetch(buildApiUrl("/api/whatsapp/toggle-alerts"), {
+      const response = await apiFetch(buildApiUrl("/api/whatsapp/toggle-alerts"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -210,7 +210,7 @@ export default function WhatsAppAlertsModal({
     setIsSendingTest(true);
     setNotice(null);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/whatsapp/send-test-alert"),
         {
           method: "POST",

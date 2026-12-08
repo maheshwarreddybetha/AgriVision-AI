@@ -9,6 +9,11 @@ const {
   createEmailOtpService,
   isDevelopmentOtpEnabled,
 } = require("./emailOtp");
+const {
+  normalizeUsername,
+  validUsername,
+  parseFarmerLocation,
+} = require("./authValidation");
 
 const scrypt = promisify(crypto.scrypt);
 const db = new DatabaseSync(path.join(__dirname, "ayvam-auth.sqlite"));
@@ -102,14 +107,6 @@ const emailOtpService = createEmailOtpService({
   },
 });
 
-function normalizeUsername(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-function validUsername(value) {
-  return /^[a-z0-9_]{3,24}$/.test(value);
-}
-
 function isDevEmailOtpEnabled() {
   return isDevelopmentOtpEnabled(
     process.env.NODE_ENV,
@@ -189,6 +186,12 @@ function readCookie(req, name) {
   return "";
 }
 
+function readSessionToken(req) {
+  const authorization = String(req.headers.authorization || "");
+  const bearer = /^Bearer\s+(.+)$/i.exec(authorization);
+  return bearer?.[1]?.trim() || readCookie(req, "ayvam_session");
+}
+
 function setSessionCookie(res, token) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   res.setHeader(
@@ -232,7 +235,7 @@ module.exports = function registerAuthRoutes(app) {
   `);
 
   function requireFarmer(req, res, next) {
-    const token = readCookie(req, "ayvam_session");
+    const token = readSessionToken(req);
     if (!token) {
       return res.status(401).json({ success: false, message: "Please log in." });
     }
@@ -267,19 +270,20 @@ module.exports = function registerAuthRoutes(app) {
     `).run(hash, farmer.id, Date.now() + SESSION_MS);
 
     setSessionCookie(res, token);
-    return publicFarmer(farmer);
+    return { farmer: publicFarmer(farmer), sessionToken: token };
   }
 
-  app.post("/api/auth/suggest-username", (req, res) => {
+  const suggestUsername = (req, res) => {
     const name = String(req.body?.name || "").trim();
     if (name.length < 2 || name.length > 80) {
       return res.status(400).json({ success: false, message: "Enter a name of 2–80 characters." });
     }
     return res.json({ success: true, username: availableUsername(name) });
-  });
+  };
+  app.post("/api/auth/suggest-username", suggestUsername);
 
-  app.post("/api/auth/check-username", (req, res) => {
-    const username = normalizeUsername(req.body?.username);
+  const checkUsername = (req, res) => {
+    const username = normalizeUsername(req.query?.u ?? req.body?.username);
     if (!validUsername(username)) {
       return res.status(400).json({
         success: false,
@@ -292,7 +296,9 @@ module.exports = function registerAuthRoutes(app) {
       "SELECT 1 FROM farmers WHERE username = ?"
     ).get(username);
     return res.json({ success: true, available: !existing });
-  });
+  };
+  app.get("/api/auth/check-username", checkUsername);
+  app.post("/api/auth/check-username", checkUsername);
 
   const isEmailDeliveryConfigured = () =>
     Boolean(resendEmailDelivery || getEmailTransport());
@@ -313,14 +319,6 @@ module.exports = function registerAuthRoutes(app) {
           "Email verification is not configured. Set RESEND_API_KEY and RESEND_FROM, or configure SMTP delivery, on the backend.",
       });
     }
-    if (db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(email)) {
-      return res.status(409).json({
-        success: false,
-        code: "EMAIL_ALREADY_REGISTERED",
-        message: "This email already has an account. Sign in with your AYVAM username and password.",
-      });
-    }
-
     try {
       const code = await emailOtpService.request(email, req.ip || "unknown");
       return res.json({
@@ -388,11 +386,14 @@ module.exports = function registerAuthRoutes(app) {
     const username = normalizeUsername(req.body?.username);
     const password = String(req.body?.password || "");
     const language = String(req.body?.language || "en").slice(0, 12);
-    const farmLocation = req.body?.farmLocation &&
-      typeof req.body.farmLocation === "object" &&
-      !Array.isArray(req.body.farmLocation)
-      ? req.body.farmLocation
-      : {};
+    const parsedLocation = parseFarmerLocation(req.body?.farmLocation || {});
+    if (!parsedLocation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: parsedLocation.message,
+      });
+    }
+    const farmLocation = parsedLocation.location;
 
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ success: false, message: "Enter a valid email address." });
@@ -405,9 +406,6 @@ module.exports = function registerAuthRoutes(app) {
     }
     if (password.length < 8 || password.length > 128) {
       return res.status(400).json({ success: false, message: "Password must be 8–128 characters." });
-    }
-    if (Object.keys(farmLocation).length > 20) {
-      return res.status(400).json({ success: false, message: "Farm location contains too many fields." });
     }
     if (db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(email)) {
       return res.status(409).json({
@@ -445,8 +443,8 @@ module.exports = function registerAuthRoutes(app) {
         JSON.stringify(farmLocation)
       );
       const farmer = farmerById.get(id);
-      const profile = await createSession(farmer, res);
-      return res.status(201).json({ success: true, farmer: profile });
+      const session = await createSession(farmer, res);
+      return res.status(201).json({ success: true, ...session });
     } catch (error) {
       if (String(error.message).includes("UNIQUE constraint failed")) {
         return res.status(409).json({
@@ -529,13 +527,27 @@ module.exports = function registerAuthRoutes(app) {
         farmer = db.prepare("SELECT * FROM farmers WHERE mobile = ?").get(mobile);
       }
 
+      if (req.body?.intent === "login") {
+        if (!farmer) {
+          return res.status(401).json({
+            success: false,
+            message: "No AYVAM account is linked to this verified phone number.",
+          });
+        }
+        const session = await createSession(farmer, res);
+        return res.json({ success: true, ...session });
+      }
+
       const requestedUsername = normalizeUsername(req.body?.username);
       const language = String(req.body?.language || "en").slice(0, 12);
-      const farmLocation = req.body?.farmLocation &&
-        typeof req.body.farmLocation === "object" &&
-        !Array.isArray(req.body.farmLocation)
-        ? req.body.farmLocation
-        : {};
+      const parsedLocation = parseFarmerLocation(req.body?.farmLocation || {});
+      if (!parsedLocation.valid) {
+        return res.status(400).json({
+          success: false,
+          message: parsedLocation.message,
+        });
+      }
+      const farmLocation = parsedLocation.location;
       const requestedName = String(
         req.body?.name || decoded.name || farmer?.name || "AYVAM Farmer"
       ).trim();
@@ -613,8 +625,8 @@ module.exports = function registerAuthRoutes(app) {
         farmer = db.prepare("SELECT * FROM farmers WHERE id = ?").get(id);
       }
 
-      const profile = await createSession(farmer, res);
-      return res.json({ success: true, farmer: profile });
+      const session = await createSession(farmer, res);
+      return res.json({ success: true, ...session });
     } catch (error) {
       if (String(error.message).includes("UNIQUE constraint failed")) {
         return res.status(409).json({
@@ -666,9 +678,14 @@ module.exports = function registerAuthRoutes(app) {
       const email = emailInput || null;
       const mobile = mobileInput || null;
       const language = String(req.body?.language || "en").slice(0, 12);
-      const farmLocation = req.body?.farmLocation &&
-        typeof req.body.farmLocation === "object" &&
-        !Array.isArray(req.body.farmLocation) ? req.body.farmLocation : {};
+      const parsedLocation = parseFarmerLocation(req.body?.farmLocation || {});
+      if (!parsedLocation.valid) {
+        return res.status(400).json({
+          success: false,
+          message: parsedLocation.message,
+        });
+      }
+      const farmLocation = parsedLocation.location;
 
       if (name.length < 2 || name.length > 80) {
         return res.status(400).json({ success: false, message: "Enter your full name." });
@@ -703,8 +720,8 @@ module.exports = function registerAuthRoutes(app) {
       );
 
       const farmer = farmerById.get(id);
-      const profile = await createSession(farmer, res);
-      return res.status(201).json({ success: true, farmer: profile });
+      const session = await createSession(farmer, res);
+      return res.status(201).json({ success: true, ...session });
     } catch (error) {
       if (String(error.message).includes("UNIQUE constraint failed")) {
         return res.status(409).json({
@@ -719,6 +736,33 @@ module.exports = function registerAuthRoutes(app) {
 
   app.post("/api/auth/login", async (req, res) => {
     try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const verificationToken = String(req.body?.verificationToken || "");
+      if (email || verificationToken) {
+        if (
+          !email ||
+          email.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          !emailOtpService.consumeTicket(verificationToken, email)
+        ) {
+          return res.status(401).json({
+            success: false,
+            message: "Verify the email address again before signing in.",
+          });
+        }
+        const emailFarmer = db.prepare(
+          "SELECT * FROM farmers WHERE email = ?"
+        ).get(email);
+        if (!emailFarmer) {
+          return res.status(401).json({
+            success: false,
+            message: "No AYVAM account is linked to this verified email address.",
+          });
+        }
+        const session = await createSession(emailFarmer, res);
+        return res.json({ success: true, ...session });
+      }
+
       const username = normalizeUsername(req.body?.username);
       const password = String(req.body?.password || "");
       const farmer = db.prepare("SELECT * FROM farmers WHERE username = ?").get(username);
@@ -734,8 +778,8 @@ module.exports = function registerAuthRoutes(app) {
         return res.status(401).json({ success: false, message: "Invalid username or password." });
       }
 
-      const profile = await createSession(farmer, res);
-      return res.json({ success: true, farmer: profile });
+      const session = await createSession(farmer, res);
+      return res.json({ success: true, ...session });
     } catch (error) {
       console.error("Farmer login failed:", error.message);
       return res.status(500).json({ success: false, message: "Unable to log in right now." });
@@ -747,7 +791,7 @@ module.exports = function registerAuthRoutes(app) {
   });
 
   app.post("/api/auth/logout", (req, res) => {
-    const token = readCookie(req, "ayvam_session");
+    const token = readSessionToken(req);
     if (token) {
       db.prepare("DELETE FROM farmer_sessions WHERE token_hash = ?").run(tokenHash(token));
     }

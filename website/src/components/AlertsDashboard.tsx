@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { buildApiUrl, formatBackendError } from "../api";
+import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 
 type AlertFarm = {
   id: number;
@@ -79,7 +79,7 @@ export default function AlertsDashboard({ farmerId, farms }: Props) {
         }
         query.set("crop", selectedFarm.crop || "");
         query.set("farmName", selectedFarm.name);
-        const weatherResponse = await fetch(
+        const weatherResponse = await apiFetch(
           buildApiUrl(`/api/alerts/weather-guard?${query.toString()}`),
           { credentials: "include" }
         );
@@ -103,7 +103,7 @@ export default function AlertsDashboard({ farmerId, farms }: Props) {
             lng: String(heatmapLongitude),
             radiusKm: "30",
           });
-          const heatmapResponse = await fetch(
+          const heatmapResponse = await apiFetch(
             buildApiUrl(`/api/alerts/heatmap?${heatmapQuery.toString()}`),
             { credentials: "include" }
           );
@@ -144,7 +144,7 @@ export default function AlertsDashboard({ farmerId, farms }: Props) {
     setNotice("");
     setError("");
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/alerts/trigger-community-warning"),
         {
           method: "POST",

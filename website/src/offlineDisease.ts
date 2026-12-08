@@ -4,7 +4,7 @@ import {
   Tensor,
   type CompiledModel,
 } from "@litertjs/core";
-import { buildApiUrl } from "./api";
+import { apiFetch, buildApiUrl } from "./api";
 import {
   inspectImageLighting,
   resolveDiseaseClassNames,
@@ -277,7 +277,7 @@ export async function syncOfflineDiagnosisLogs() {
     let syncedCount = 0;
     for (let offset = 0; offset < queue.length; offset += 50) {
       const batch = queue.slice(offset, offset + 50);
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl("/api/disease/sync-offline-log"),
         {
           method: "POST",

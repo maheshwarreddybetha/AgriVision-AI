@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { buildApiUrl, formatBackendError } from "../api";
+import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 import {
   calculateRecommendedPacks,
   createClientId,
@@ -169,7 +169,7 @@ export default function FertilizerStore({
   const loadOrders = useCallback(async () => {
     if (!farmerId || !navigator.onLine) return;
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         buildApiUrl(`/api/store/orders/${encodeURIComponent(farmerId)}`),
         { credentials: "include" }
       );
@@ -200,7 +200,7 @@ export default function FertilizerStore({
     const pending = orders.filter((order) => order.localOnly);
     for (const order of pending) {
       try {
-        const response = await fetch(buildApiUrl("/api/store/checkout"), {
+        const response = await apiFetch(buildApiUrl("/api/store/checkout"), {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
@@ -246,7 +246,7 @@ export default function FertilizerStore({
 
   useEffect(() => {
     let active = true;
-    fetch(buildApiUrl("/api/store/products"))
+    apiFetch(buildApiUrl("/api/store/products"))
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok || !data.success || !Array.isArray(data.products)) {
@@ -555,7 +555,7 @@ export default function FertilizerStore({
     };
 
     try {
-      const response = await fetch(buildApiUrl("/api/store/checkout"), {
+      const response = await apiFetch(buildApiUrl("/api/store/checkout"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
