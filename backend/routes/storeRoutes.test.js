@@ -61,6 +61,18 @@ test("catalog lists categories, crop filters, outlet types, and indicative price
   assert.ok(payload.products.some((product) => product.category === "Micronutrients"));
   assert.ok(payload.products.some((product) => product.category === "Bio-pesticides"));
   assert.ok(payload.products.every((product) => product.crops.includes("Rice")));
+  for (const productId of [
+    "urea-46n-50kg",
+    "dap-18-46-0-50kg",
+    "mop-0-0-60-50kg",
+    "gypsum-50kg",
+  ]) {
+    const product = payload.products.find((entry) => entry.id === productId);
+    assert.ok(product, `Missing Soil Card product ${productId}`);
+    assert.equal(product.packSize, "50 kg bag");
+    assert.equal(product.directPricePaise, null);
+    assert.equal(product.directPrice, null);
+  }
   assert.match(payload.priceNotice, /demo catalogue/i);
   assert.match(payload.priceNotice, /not live quotes or official government MRP/i);
   harness.database.close();
@@ -146,6 +158,14 @@ test("checkout rejects invalid quantities, outlet listings, and payment methods"
     },
   });
   assert.equal(depotWithDirectProduct.statusCode, 400);
+
+  const unpricedSoilCardProduct = await harness.call("POST", "/api/store/checkout", {
+    body: {
+      items: [{ productId: "urea-46n-50kg", quantity: 1, outletType: "government" }],
+      paymentMethod: "cod",
+    },
+  });
+  assert.equal(unpricedSoilCardProduct.statusCode, 400);
   harness.database.close();
 });
 

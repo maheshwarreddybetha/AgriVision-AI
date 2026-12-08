@@ -80,6 +80,62 @@ const PRODUCTS = [
     priceBasis: "Illustrative demo price; confirm at outlet",
   },
   {
+    id: "urea-46n-50kg",
+    name: "Urea (46% N)",
+    category: "Fertilizers",
+    description: "50 kg bag; recommendation quantity is based on the Soil Health Card calculation.",
+    packSize: "50 kg bag",
+    crops: ["Rice", "Cotton", "Chilli"],
+    mrpPaise: null,
+    governmentPricePaise: null,
+    directPricePaise: null,
+    governmentOutlet: true,
+    directPartner: true,
+    priceBasis: "Current price not connected; ask the local outlet",
+  },
+  {
+    id: "dap-18-46-0-50kg",
+    name: "DAP 18:46:0",
+    category: "Fertilizers",
+    description: "50 kg bag; recommendation quantity credits the nitrogen supplied by DAP.",
+    packSize: "50 kg bag",
+    crops: ["Rice", "Cotton", "Chilli"],
+    mrpPaise: null,
+    governmentPricePaise: null,
+    directPricePaise: null,
+    governmentOutlet: true,
+    directPartner: true,
+    priceBasis: "Current price not connected; ask the local outlet",
+  },
+  {
+    id: "mop-0-0-60-50kg",
+    name: "MOP (60% K2O)",
+    category: "Fertilizers",
+    description: "50 kg bag; confirm crop and soil-test suitability with the local outlet.",
+    packSize: "50 kg bag",
+    crops: ["Rice", "Cotton", "Chilli"],
+    mrpPaise: null,
+    governmentPricePaise: null,
+    directPricePaise: null,
+    governmentOutlet: true,
+    directPartner: true,
+    priceBasis: "Current price not connected; ask the local outlet",
+  },
+  {
+    id: "gypsum-50kg",
+    name: "Gypsum (50 kg bag)",
+    category: "Soil Amendments",
+    description: "Apply only against the explicit gypsum requirement on the Soil Health Card.",
+    packSize: "50 kg bag",
+    crops: ["Rice", "Cotton", "Chilli"],
+    mrpPaise: null,
+    governmentPricePaise: null,
+    directPricePaise: null,
+    governmentOutlet: true,
+    directPartner: true,
+    priceBasis: "Current price not connected; ask the local outlet",
+  },
+  {
     id: "micronutrient-mix-5kg",
     name: "Multi-micronutrient Mix",
     category: "Micronutrients",
@@ -131,7 +187,10 @@ function serializeProduct(product) {
       product.governmentPricePaise === null
         ? null
         : product.governmentPricePaise / 100,
-    directPrice: product.directPricePaise / 100,
+    directPrice:
+      product.directPricePaise === null
+        ? null
+        : product.directPricePaise / 100,
   };
 }
 

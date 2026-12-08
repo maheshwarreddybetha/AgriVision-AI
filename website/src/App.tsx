@@ -6,6 +6,7 @@ import OnboardingWizard, {
 } from "./OnboardingWizard";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
+import SoilScanner from "./components/SoilScanner";
 import {
   generateOfflineAssistantResponse,
   getOfflineAssistantModelStatus,
@@ -34,6 +35,10 @@ import {
   shouldPromptVoiceDiagnosis,
   type SupportedCrop,
 } from "./diseaseDiagnosis";
+import {
+  calculateSoilFertilizerPlan,
+  type SoilCardProfile,
+} from "./fertilizerCalculator";
 import "./App.css";
 import "./dark-theme.css";
 
@@ -96,6 +101,7 @@ type Farm = {
   irrigation: string;
   plantingDate: string;
   soilType: string;
+  soilProfile?: SoilCardProfile;
 };
 
 type FertilizerGuideItem = {
@@ -4849,9 +4855,9 @@ useEffect(() => {
         body: JSON.stringify({
           crop,
           growthStage: fertilizerGrowthStage,
-          soilN: cropAISoilN || soilN,
-          soilP: cropAISoilP || soilP,
-          soilK: cropAISoilK || soilK,
+          soilN: cropAISoilN || soilN || (farm.soilProfile?.nitrogen ?? ""),
+          soilP: cropAISoilP || soilP || (farm.soilProfile?.phosphorus ?? ""),
+          soilK: cropAISoilK || soilK || (farm.soilProfile?.potassium ?? ""),
           farmArea: farm.area,
           irrigation: farm.irrigation || fertilizerIrrigation,
           preference: "Both",
@@ -5865,9 +5871,9 @@ useEffect(() => {
           body: JSON.stringify({
             crop: selectedCrop,
             growthStage: fertilizerGrowthStage,
-            soilN,
-            soilP,
-            soilK,
+            soilN: soilN || (selectedFarm?.soilProfile?.nitrogen ?? ""),
+            soilP: soilP || (selectedFarm?.soilProfile?.phosphorus ?? ""),
+            soilK: soilK || (selectedFarm?.soilProfile?.potassium ?? ""),
             farmArea: selectedFarm?.area || "",
             irrigation:
               fertilizerIrrigation ||
@@ -5945,9 +5951,9 @@ useEffect(() => {
           },
           body: JSON.stringify({
             farm: selectedFarm,
-            soilN: cropAISoilN,
-            soilP: cropAISoilP,
-            soilK: cropAISoilK,
+            soilN: cropAISoilN || selectedFarm.soilProfile?.nitrogen,
+            soilP: cropAISoilP || selectedFarm.soilProfile?.phosphorus,
+            soilK: cropAISoilK || selectedFarm.soilProfile?.potassium,
             season: cropAISeason,
             waterAvailability: cropAIWaterAvailability,
             preferredCategory: cropAIPreferredCategory,
@@ -6081,13 +6087,28 @@ useEffect(() => {
                   <strong>Farm</strong>
                   <select
                     value={cropAIFarmId ?? ""}
-                    onChange={(event) =>
-                      setCropAIFarmId(
-                        event.target.value
-                          ? Number(event.target.value)
-                          : null
-                      )
-                    }
+                    onChange={(event) => {
+                      const id = event.target.value
+                        ? Number(event.target.value)
+                        : null;
+                      const farm = farms.find((item) => item.id === id);
+                      setCropAIFarmId(id);
+                      setCropAISoilN(
+                        farm?.soilProfile?.nitrogen == null
+                          ? ""
+                          : String(farm.soilProfile.nitrogen)
+                      );
+                      setCropAISoilP(
+                        farm?.soilProfile?.phosphorus == null
+                          ? ""
+                          : String(farm.soilProfile.phosphorus)
+                      );
+                      setCropAISoilK(
+                        farm?.soilProfile?.potassium == null
+                          ? ""
+                          : String(farm.soilProfile.potassium)
+                      );
+                    }}
                     style={{
                       width: "100%",
                       marginTop: "8px",
@@ -6601,6 +6622,52 @@ useEffect(() => {
     const selectedFarm =
       farms.find((farm) => farm.id === fertilizerFarmId) ||
       (farms.length === 1 ? farms[0] : null);
+    const soilCrop = fertilizerCrop || selectedFarm?.crop || "";
+    let soilPlan: ReturnType<typeof calculateSoilFertilizerPlan> | null = null;
+    let soilPlanError = "";
+    if (selectedFarm?.soilProfile && soilCrop) {
+      try {
+        soilPlan = calculateSoilFertilizerPlan({
+          crop: soilCrop,
+          state: selectedFarm.state,
+          area: selectedFarm.area,
+          areaUnit: "acres",
+          soil: selectedFarm.soilProfile,
+        });
+      } catch (error) {
+        soilPlanError =
+          error instanceof Error
+            ? error.message
+            : "Could not calculate the soil-card fertilizer estimate.";
+      }
+    }
+
+    const saveSoilProfile = (profile: SoilCardProfile) => {
+      if (!selectedFarm) return;
+      setFarms((current) =>
+        current.map((farm) =>
+          farm.id === selectedFarm.id ? { ...farm, soilProfile: profile } : farm
+        )
+      );
+      setSoilN(profile.nitrogen === null ? "" : String(profile.nitrogen));
+      setSoilP(profile.phosphorus === null ? "" : String(profile.phosphorus));
+      setSoilK(profile.potassium === null ? "" : String(profile.potassium));
+      setCropAISoilN(profile.nitrogen === null ? "" : String(profile.nitrogen));
+      setCropAISoilP(profile.phosphorus === null ? "" : String(profile.phosphorus));
+      setCropAISoilK(profile.potassium === null ? "" : String(profile.potassium));
+    };
+
+    const loadSoilPlanToStore = () => {
+      if (!soilPlan || !selectedFarm) return;
+      openStoreWithRecommendation(
+        soilPlan.crop,
+        selectedFarm.area,
+        soilPlan.items.map((item) => ({
+          name: item.name,
+          dosage: item.dosage,
+        }))
+      );
+    };
 
     const result = fertilizerResult || {};
     const organic: FertilizerGuideItem[] = Array.isArray(result.organic)
@@ -6730,12 +6797,23 @@ useEffect(() => {
                   const id = value ? Number(value) : null;
                   setFertilizerFarmId(id);
                   const farm = farms.find((item) => item.id === id);
-                  if (farm?.crop && !fertilizerCrop) {
-                    setFertilizerCrop(farm.crop);
-                  }
-                  if (farm?.irrigation) {
-                    setFertilizerIrrigation(farm.irrigation);
-                  }
+                  setFertilizerCrop(farm?.crop || "");
+                  setFertilizerIrrigation(farm?.irrigation || "");
+                  setSoilN(
+                    farm?.soilProfile?.nitrogen == null
+                      ? ""
+                      : String(farm.soilProfile.nitrogen)
+                  );
+                  setSoilP(
+                    farm?.soilProfile?.phosphorus == null
+                      ? ""
+                      : String(farm.soilProfile.phosphorus)
+                  );
+                  setSoilK(
+                    farm?.soilProfile?.potassium == null
+                      ? ""
+                      : String(farm.soilProfile.potassium)
+                  );
                 }}
               >
                 <option value="">Select Farm</option>
@@ -6792,7 +6870,13 @@ useEffect(() => {
               <input
                 type="number"
                 min="0"
-                value={soilN}
+                value={
+                  soilN ||
+                  (selectedFarm?.soilProfile?.nitrogen === null ||
+                  selectedFarm?.soilProfile?.nitrogen === undefined
+                    ? ""
+                    : String(selectedFarm.soilProfile.nitrogen))
+                }
                 onChange={(event) => setSoilN(event.target.value)}
                 placeholder="Optional soil test value"
               />
@@ -6803,7 +6887,13 @@ useEffect(() => {
               <input
                 type="number"
                 min="0"
-                value={soilP}
+                value={
+                  soilP ||
+                  (selectedFarm?.soilProfile?.phosphorus === null ||
+                  selectedFarm?.soilProfile?.phosphorus === undefined
+                    ? ""
+                    : String(selectedFarm.soilProfile.phosphorus))
+                }
                 onChange={(event) => setSoilP(event.target.value)}
                 placeholder="Optional soil test value"
               />
@@ -6814,7 +6904,13 @@ useEffect(() => {
               <input
                 type="number"
                 min="0"
-                value={soilK}
+                value={
+                  soilK ||
+                  (selectedFarm?.soilProfile?.potassium === null ||
+                  selectedFarm?.soilProfile?.potassium === undefined
+                    ? ""
+                    : String(selectedFarm.soilProfile.potassium))
+                }
                 onChange={(event) => setSoilK(event.target.value)}
                 placeholder="Optional soil test value"
               />
@@ -6834,6 +6930,19 @@ useEffect(() => {
               </select>
             </div>
           </div>
+
+          {selectedFarm ? (
+            <SoilScanner
+              key={selectedFarm.id}
+              farmName={selectedFarm.name}
+              initialValues={selectedFarm.soilProfile}
+              onSave={saveSoilProfile}
+            />
+          ) : (
+            <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              Select a farm to scan and save its Soil Health Card profile.
+            </p>
+          )}
 
           {selectedFarm && (
             <div
@@ -6923,6 +7032,47 @@ useEffect(() => {
             )}
           </div>
         </div>
+
+        {selectedFarm?.soilProfile && (
+          <div className="overview-card mb-5 p-6">
+            <p className="section-kicker">Soil Health Card · fertilizer estimate</p>
+            <h2 className="mt-1 text-xl font-bold">
+              {soilCrop || "Select a crop"} · {selectedFarm.area} acres
+            </h2>
+            {soilPlanError && (
+              <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                {soilPlanError}
+              </p>
+            )}
+            {soilPlan && (
+              <>
+                <p className="mt-2 text-sm">
+                  N: {soilPlan.soilStatus.nitrogen} · P: {soilPlan.soilStatus.phosphorus} · K: {soilPlan.soilStatus.potassium} · OC: {soilPlan.soilStatus.organicCarbon} · pH: {soilPlan.soilStatus.pH}
+                </p>
+                <ul className="mt-4 space-y-2 text-sm">
+                  {soilPlan.items.map((item) => (
+                    <li key={item.key}>
+                      <strong>{item.name}:</strong> {item.rateKgHa} kg/ha · {item.totalKg} kg total · {item.packCount} × {item.packSizeKg} kg pack(s)
+                    </li>
+                  ))}
+                </ul>
+                <ul className="mt-3 space-y-1 text-xs opacity-75">
+                  {soilPlan.advisories.map((advisory) => (
+                    <li key={advisory}>• {advisory}</li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  disabled={!soilPlan.items.length}
+                  onClick={loadSoilPlanToStore}
+                  className="mt-4 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Load Recommendations from Soil Card
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {fertilizerResult && (
           <>

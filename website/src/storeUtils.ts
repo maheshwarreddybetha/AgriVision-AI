@@ -7,13 +7,13 @@ export type StoreProduct = {
   crops: string[];
   mrpPaise: number | null;
   governmentPricePaise: number | null;
-  directPricePaise: number;
+  directPricePaise: number | null;
   governmentOutlet: boolean;
   directPartner: boolean;
   priceBasis: string;
   mrp: number | null;
   governmentPrice: number | null;
-  directPrice: number;
+  directPrice: number | null;
 };
 
 export type StoreRecommendationItem = {
@@ -43,7 +43,14 @@ export function matchRecommendationProduct(
   const normalized = name.toLocaleLowerCase("en-IN");
   let productId: string | undefined;
   if (/trichoderma/.test(normalized)) productId = "trichoderma-1kg";
-  else if (/zinc sulphate|zinc sulfate/.test(normalized)) {
+  else if (/\burea\b/.test(normalized)) productId = "urea-46n-50kg";
+  else if (/\bdap\b|di.?ammonium phosphate/.test(normalized)) {
+    productId = "dap-18-46-0-50kg";
+  } else if (/\bmop\b|muriate of potash/.test(normalized)) {
+    productId = "mop-0-0-60-50kg";
+  } else if (/\bgypsum\b/.test(normalized)) {
+    productId = "gypsum-50kg";
+  } else if (/zinc sulphate|zinc sulfate/.test(normalized)) {
     productId = "zinc-sulphate-10kg";
   } else if (/micronutrient|micro nutrient/.test(normalized)) {
     productId = "micronutrient-mix-5kg";
@@ -85,7 +92,7 @@ export function calculateRecommendedPacks(
   }
   const unit = (dosageMatch[3] || dosageMatch[4] || "").toLowerCase();
   const areaInUnits =
-    unit === "ha" || unit === "hectare" ? area * 0.4046856422 : area;
+    unit === "ha" || unit === "hectare" ? area / 2.471 : area;
   const packs = Math.ceil((amount * areaInUnits) / Number(packMatch[1]));
   return Number.isInteger(packs) && packs > 0 && packs <= 100 ? packs : null;
 }

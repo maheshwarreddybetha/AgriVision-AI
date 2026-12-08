@@ -8,21 +8,38 @@ import {
   type StoreProduct,
   type StoreRecommendation,
 } from "../storeUtils";
+import {
+  calculateSoilFertilizerPlan,
+  type SoilCardProfile,
+} from "../fertilizerCalculator";
 
 type FarmerFarm = {
   id: number;
   name: string;
+  crop: string;
   village: string;
   mandal: string;
   district: string;
   state: string;
   area: number;
+  soilProfile?: SoilCardProfile;
 };
 
 type OrderLine = StoreCartLine & {
   name: string;
   category: string;
   packSize: string;
+  unitPricePaise: number;
+  lineTotalPaise: number;
+};
+
+type CartDetail = StoreCartLine & {
+  product: StoreProduct;
+  unitPricePaise: number | null;
+  lineTotalPaise: number | null;
+};
+
+type PricedCartDetail = CartDetail & {
   unitPricePaise: number;
   lineTotalPaise: number;
 };
@@ -57,6 +74,7 @@ const ORDERS_KEY = "ayvam-store-orders-v1";
 const PRODUCTS_KEY = "ayvam-store-products-v1";
 const DEFAULT_PRICE_NOTICE =
   "Prices may be indicative. Confirm current rates and product suitability with the seller.";
+const MAX_CART_QUANTITY = 100;
 
 function currency(paise: number | null) {
   if (paise === null) return "Ask outlet";
@@ -344,7 +362,7 @@ export default function FertilizerStore({
     });
   }, [categoryFilter, cropFilter, outlet, products, search]);
 
-  const cartDetails = cart
+  const cartDetails: CartDetail[] = cart
     .map((line) => {
       const product = products.find((entry) => entry.id === line.productId);
       if (!product) return null;
@@ -352,16 +370,24 @@ export default function FertilizerStore({
         line.outletType === "government"
           ? product.governmentPricePaise
           : product.directPricePaise;
-      if (unitPricePaise === null) return null;
       return {
         ...line,
         product,
         unitPricePaise,
-        lineTotalPaise: unitPricePaise * line.quantity,
+        lineTotalPaise:
+          unitPricePaise === null ? null : unitPricePaise * line.quantity,
       };
     })
-    .filter((line): line is NonNullable<typeof line> => line !== null);
-  const totalPaise = cartDetails.reduce((total, line) => total + line.lineTotalPaise, 0);
+    .filter((line): line is CartDetail => line !== null);
+  const pricedCartDetails = cartDetails.filter(
+    (line): line is PricedCartDetail =>
+      line.unitPricePaise !== null && line.lineTotalPaise !== null
+  );
+  const hasUnpricedItems = pricedCartDetails.length !== cartDetails.length;
+  const totalPaise = pricedCartDetails.reduce(
+    (total, line) => total + line.lineTotalPaise,
+    0
+  );
 
   const addToCart = (product: StoreProduct) => {
     const outletType =
@@ -378,6 +404,88 @@ export default function FertilizerStore({
       );
     });
     setMessage(`${product.name} added to cart.`);
+  };
+
+  const loadRecommendationsFromSoilCard = () => {
+    setError("");
+    setMessage("");
+    if (!selectedFarm?.soilProfile) {
+      setError("Select a farm with a saved Soil Health Card profile first.");
+      return;
+    }
+
+    try {
+      const plan = calculateSoilFertilizerPlan({
+        crop: selectedFarm.crop,
+        state: selectedFarm.state,
+        area: selectedFarm.area,
+        areaUnit: "acres",
+        soil: selectedFarm.soilProfile,
+      });
+      if (plan.items.some((item) => item.packCount > MAX_CART_QUANTITY)) {
+        setError(
+          `The calculated quantity exceeds ${MAX_CART_QUANTITY} packs for one product. Contact an agricultural officer or outlet for a larger-area plan.`
+        );
+        return;
+      }
+
+      const unmatched: string[] = [];
+      const matched: StoreCartLine[] = [];
+      for (const item of plan.items) {
+        const product = matchRecommendationProduct(item.name, products);
+        if (!product) {
+          unmatched.push(item.name);
+          continue;
+        }
+        const outletType = product.governmentOutlet
+          ? "government"
+          : product.directPartner
+            ? "direct"
+            : null;
+        if (!outletType) {
+          unmatched.push(item.name);
+          continue;
+        }
+        matched.push({
+          productId: product.id,
+          quantity: item.packCount,
+          outletType,
+          recommendedDosage: item.dosage,
+          requiresReview: false,
+        });
+      }
+      if (!matched.length) {
+        setError("No Soil Card recommendation matched a product in the current catalogue.");
+        return;
+      }
+
+      setCart((current) => {
+        const next = [...current];
+        for (const line of matched) {
+          const index = next.findIndex(
+            (entry) =>
+              entry.productId === line.productId &&
+              entry.outletType === line.outletType
+          );
+          if (index < 0) next.push(line);
+          else next[index] = line;
+        }
+        return next;
+      });
+      setOutlet(matched[0].outletType);
+      setView("cart");
+      setMessage(
+        unmatched.length
+          ? `Loaded ${matched.length} Soil Card item(s). Not in the catalogue: ${unmatched.join(", ")}. Verify rates with your local outlet.`
+          : "Loaded Soil Card bag counts into your cart. Prices are not connected for some items; confirm rates with your local outlet."
+      );
+    } catch (calculationError) {
+      setError(
+        calculationError instanceof Error
+          ? calculationError.message
+          : "Could not calculate recommendations from this Soil Health Card."
+      );
+    }
   };
 
   const updateQuantity = (line: StoreCartLine, quantity: number) => {
@@ -410,6 +518,14 @@ export default function FertilizerStore({
       setError("Add at least one available product to your cart.");
       return;
     }
+    if (cartDetails.length !== cart.length) {
+      setError("A cart product is no longer available in the catalogue. Remove it and try again.");
+      return;
+    }
+    if (hasUnpricedItems) {
+      setError("Some recommended products have no live catalogue price. Confirm their price and availability with the outlet before checkout.");
+      return;
+    }
     if (cart.some((line) => line.requiresReview)) {
       setError("Review each recommended dosage and pack quantity before checkout.");
       return;
@@ -425,7 +541,7 @@ export default function FertilizerStore({
     const orderId = createClientId();
     const payload = {
       orderId,
-      items: cartDetails.map((line) => ({
+      items: pricedCartDetails.map((line) => ({
         productId: line.productId,
         quantity: line.quantity,
         outletType: line.outletType,
@@ -474,7 +590,7 @@ export default function FertilizerStore({
       }
       const localOrder: StoreOrder = {
         id: orderId,
-        items: cartDetails.map((line) => ({
+        items: pricedCartDetails.map((line) => ({
           productId: line.productId,
           name: line.product.name,
           category: line.product.category,
@@ -543,6 +659,24 @@ export default function FertilizerStore({
           <button type="button" className="ml-3 underline" onClick={onClearRecommendation}>Dismiss</button>
         </div>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+        <div>
+          <h2 className="font-bold">Soil Health Card recommendations</h2>
+          <p className="mt-1 text-sm opacity-75">
+            {selectedFarm?.soilProfile
+              ? `Use the saved soil test for ${selectedFarm.name} (${selectedFarm.crop || "crop not set"}).`
+              : "Save a Soil Health Card profile to a farm before loading recommendations."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadRecommendationsFromSoilCard}
+          disabled={!selectedFarm?.soilProfile || loading || products.length === 0}
+          className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Load Recommendations from Soil Card
+        </button>
+      </div>
       {catalogOffline && <p className="text-sm text-amber-800 dark:text-amber-200">Showing the last saved catalogue. Current stock and prices may differ.</p>}
       {message && <p role="status" className="rounded-xl bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-100">{message}</p>}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-100">{error}</p>}
@@ -697,8 +831,8 @@ export default function FertilizerStore({
               </>
             )}
             {paymentMethod === "upi" && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">No payment gateway is connected. The order will be recorded as awaiting payment; do not treat it as paid until the seller confirms.</p>}
-            <div className="flex justify-between border-t border-slate-200 pt-4 text-lg font-bold dark:border-slate-700"><span>Estimated total</span><span>{currency(totalPaise)}</span></div>
-            <button type="button" onClick={checkout} disabled={busy || cartDetails.length === 0} className="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+            <div className="flex justify-between border-t border-slate-200 pt-4 text-lg font-bold dark:border-slate-700"><span>Estimated total</span><span>{hasUnpricedItems ? "Ask outlet" : currency(totalPaise)}</span></div>
+            <button type="button" onClick={checkout} disabled={busy || cartDetails.length === 0 || hasUnpricedItems} className="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? "Saving order…" : "Place order"}
             </button>
             {!farmerId && <button type="button" onClick={onSignIn} className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold dark:border-slate-700">Sign in to sync your order</button>}
