@@ -21,6 +21,10 @@ import {
   stopOfflineSpeaking,
 } from "./offlineSpeech";
 import { getCropAiUiStrings } from "./cropAiUiText";
+import {
+  localizeAdvice,
+  localizeRecommendation,
+} from "./cropAiLocalization";
 import CropCalendar from "./components/CropCalendar";
 import CropLibrary from "./components/CropLibrary";
 import CommunityForum from "./components/CommunityForum";
@@ -4006,6 +4010,7 @@ function App() {
     return getCropAiUiStrings(language).waterGuidance[value] || "";
   };
   const [cropAIResult, setCropAIResult] = useState<any>(null);
+  const cropAILanguageRef = useRef<string>("");
   const [isCropAILoading, setIsCropAILoading] = useState(false);
   const [cropAIError, setCropAIError] = useState("");
 
@@ -6095,7 +6100,41 @@ useEffect(() => {
         throw new Error(data.message || cropAiStrings.errUnable);
       }
 
-      setCropAIResult(data);
+      const localizedRecommendations = Array.isArray(data.recommendations)
+              ? data.recommendations.map((item: any) =>
+                  localizeRecommendation(item, language)
+                )
+              : data.recommendations;
+            const hasNpk =
+              Boolean(
+                (cropAISoilN || selectedFarm.soilProfile?.nitrogen) &&
+                  (cropAISoilP || selectedFarm.soilProfile?.phosphorus) &&
+                  (cropAISoilK || selectedFarm.soilProfile?.potassium)
+              );
+            const localizedAdvice = localizeAdvice(
+              {
+                hasNpk,
+                weatherAvailable: !!data.weather,
+                topCropName:
+                  localizedRecommendations?.[0]?.cropName ||
+                  data.recommendations?.[0]?.cropName ||
+                  "",
+                hasRecommendations:
+                  Array.isArray(localizedRecommendations) &&
+                  localizedRecommendations.length > 0,
+              },
+              language
+            );
+            setCropAIResult({
+              ...data,
+              recommendations: localizedRecommendations,
+              overallAdvice: localizedAdvice.overallAdvice,
+              soilTestingAdvice: localizedAdvice.soilTestingAdvice,
+              weatherAdvice: localizedAdvice.weatherAdvice,
+              importantNote: localizedAdvice.importantNote,
+              scoringModel: localizedAdvice.scoringModel,
+            });
+      cropAILanguageRef.current = language;
     } catch (error) {
       console.error("Crop AI error:", error);
       setCropAIError(
@@ -6106,6 +6145,44 @@ useEffect(() => {
     }
   };
 
+    // Re-localize an existing Crop AI result when the user switches language.
+  useEffect(() => {
+    if (!cropAIResult || !Array.isArray(cropAIResult.recommendations)) {
+      return;
+    }
+    if (cropAILanguageRef.current === language) {
+      return;
+    }
+    cropAILanguageRef.current = language;
+    const localizedRecommendations = cropAIResult.recommendations.map(
+      (item: any) => localizeRecommendation(item, language)
+    );
+    const localizedAdvice = localizeAdvice(
+      {
+        hasNpk: Boolean(
+          cropAIResult.recommendations?.length &&
+            cropAIResult.soilTestingAdvice
+        ),
+        weatherAvailable: !!cropAIResult.weather,
+        topCropName: localizedRecommendations[0]?.cropName || "",
+        hasRecommendations: localizedRecommendations.length > 0,
+      },
+      language
+    );
+    setCropAIResult((current: any) =>
+      current
+        ? {
+            ...current,
+            recommendations: localizedRecommendations,
+            overallAdvice: localizedAdvice.overallAdvice,
+            soilTestingAdvice: localizedAdvice.soilTestingAdvice,
+            weatherAdvice: localizedAdvice.weatherAdvice,
+            importantNote: localizedAdvice.importantNote,
+            scoringModel: localizedAdvice.scoringModel,
+          }
+        : current
+    );
+  }, [language, cropAIResult]);
   const resetCropAI = () => {
     setCropAIResult(null);
     setCropAIError("");
