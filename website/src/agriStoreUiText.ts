@@ -6,7 +6,10 @@ export interface AgriStoreUiStrings {
   onlineTabLabel: string; fcoTabLabel: string;
   searchPlaceholder: string; searchAria: string; cropAria: string; categoryAria: string;
   allCropsLabel: string; allCategoriesLabel: string; cropsLabel: string;
-  buyOnAmazon: string; buyOnFlipkart: string; buyOnBighaat: string;
+  buyOnAmazon: string; buyOnFlipkart: string; buyOnBighaat: string; buyOnAgroStar: string;
+  govtBookingLabel: string; govtBookingCopiedNote: string; checkStockLabel: string;
+  ffsAppLabel: string; tnFfsLabel: string; nanoAlternativeLabel: string;
+  companyStoresLabel: string; companyStoresHint: string; companionTitle: string; companionHint: string;
   priceOnMarketplaceNote: string; fcoBadge: string; addToListLabel: string; addedToListLabel: string;
   inListLabel: string; notifyLabel: string; notifyOnLabel: string; notifyOffHint: string;
   listTitle: string; listEmpty: string; listHint: string; removeLabel: string; packsLabel: string;
@@ -35,7 +38,12 @@ const EN: AgriStoreUiStrings = {
   searchPlaceholder: "Search fertilizer or input",
   searchAria: "Search products", cropAria: "Filter by crop", categoryAria: "Filter by product category",
   allCropsLabel: "All crops", allCategoriesLabel: "All categories", cropsLabel: "Crops",
-  buyOnAmazon: "Buy on Amazon", buyOnFlipkart: "Buy on Flipkart", buyOnBighaat: "Buy on BigHaat",
+  buyOnAmazon: "Buy on Amazon", buyOnFlipkart: "Buy on Flipkart", buyOnBighaat: "Buy on BigHaat", buyOnAgroStar: "Buy on AgroStar",
+  govtBookingLabel: "Book Slot on Govt Portal (FFS)", govtBookingCopiedNote: "Bag list copied — paste it on the Govt FFS portal to book your slot.",
+  checkStockLabel: "Check Stock (e-Urvarak)", ffsAppLabel: "Open FFS Android App", tnFfsLabel: "Tamil Nadu FFS Portal",
+  nanoAlternativeLabel: "Alternative: Buy Nano Urea / Nano DAP on IFFCO Bazar",
+  companyStoresLabel: "Buy Direct from Official Company Store", companyStoresHint: "Official company stores — no marketplace commission.",
+  companionTitle: "Recommended Companion Inputs", companionHint: "Non-subsidized add-ons that pair with your subsidized fertilizer bags.",
   priceOnMarketplaceNote: "Price & delivery shown on the marketplace. Opens in a new tab.",
   fcoBadge: "Subsidized FCO Fertilizer — Available at Local Govt / PACS / Mandal Dealer (Aadhaar e-PoS Required)",
   addToListLabel: "Add to Mandi Shopping List", addedToListLabel: "Added to your Mandi Shopping List.",
@@ -80,7 +88,12 @@ const TE: AgriStoreUiStrings = {
   searchPlaceholder: "ఎరువు లేదా ఇన్‌పుట్ వెతకండి",
   searchAria: "ఉత్పత్తులు వెతకండి", cropAria: "పంట ప్రకారం వడపోయండి", categoryAria: "వర్గం ప్రకారం వడపోయండి",
   allCropsLabel: "అన్ని పంటలు", allCategoriesLabel: "అన్ని వర్గాలు", cropsLabel: "పంటలు",
-  buyOnAmazon: "Amazon లో కొనండి", buyOnFlipkart: "Flipkart లో కొనండి", buyOnBighaat: "BigHaat లో కొనండి",
+  buyOnAmazon: "Amazon లో కొనండి", buyOnFlipkart: "Flipkart లో కొనండి", buyOnBighaat: "BigHaat లో కొనండి", buyOnAgroStar: "AgroStar లో కొనండి",
+  govtBookingLabel: "ప్రభుత్వ పోర్టల్ (FFS) లో స్లాట్ బుక్ చేయండి", govtBookingCopiedNote: "బస్తాల జాబితా కాపీ చేశాము — స్లాట్ బుక్ చేయడానికి ప్రభుత్వ FFS పోర్టల్‌లో పేస్ట్ చేయండి.",
+  checkStockLabel: "స్టాక్ చూడండి (e-Urvarak)", ffsAppLabel: "FFS Android యాప్ తెరవండి", tnFfsLabel: "తమిళనాడు FFS పోర్టల్",
+  nanoAlternativeLabel: "ప్రత్యామ్నాయం: IFFCO Bazar లో Nano Urea / Nano DAP కొనండి",
+  companyStoresLabel: "అధికారిక కంపెనీ స్టోర్ నుండి నేరుగా కొనండి", companyStoresHint: "అధికారిక కంపెనీ స్టోర్‌లు — మార్కెట్‌ప్లేస్ కమిషన్ లేదు.",
+  companionTitle: "సిఫార్సు చేసిన సహాయక ఇన్‌పుట్‌లు", companionHint: "మీ సబ్సిడీ ఎరువుల బస్తాలతో పాటు ఉపయోగించే సబ్సిడీ లేని అదనపు వస్తువులు.",
   priceOnMarketplaceNote: "ధర & డెలివరీ మార్కెట్‌ప్లేస్‌లో చూపుతారు. కొత్త ట్యాబ్‌లో తెరుచుకుంటుంది.",
   fcoBadge: "సబ్సిడీ FCO ఎరువు — స్థానిక ప్రభుత్వ / PACS / మండల డీలర్ వద్ద లభిస్తుంది (ఆధార్ e-PoS అవసరం)",
   addToListLabel: "మండి షాపింగ్ జాబితాలో చేర్చండి", addedToListLabel: "మీ మండి షాపింగ్ జాబితాలో చేర్చారు.",
@@ -126,7 +139,12 @@ const HI: AgriStoreUiStrings = {
   searchPlaceholder: "उर्वरक या इनपुट खोजें",
   searchAria: "उत्पाद खोजें", cropAria: "फसल से फ़िल्टर करें", categoryAria: "श्रेणी से फ़िल्टर करें",
   allCropsLabel: "सभी फसलें", allCategoriesLabel: "सभी श्रेणियाँ", cropsLabel: "फसलें",
-  buyOnAmazon: "Amazon पर खरीदें", buyOnFlipkart: "Flipkart पर खरीदें", buyOnBighaat: "BigHaat पर खरीदें",
+  buyOnAmazon: "Amazon पर खरीदें", buyOnFlipkart: "Flipkart पर खरीदें", buyOnBighaat: "BigHaat पर खरीदें", buyOnAgroStar: "AgroStar पर खरीदें",
+  govtBookingLabel: "Govt Portal (FFS) पर स्लॉट बुक करें", govtBookingCopiedNote: "बोरे की सूची कॉपी हुई — स्लॉट बुक करने के लिए Govt FFS पोर्टल पर पेस्ट करें।",
+  checkStockLabel: "स्टॉक देखें (e-Urvarak)", ffsAppLabel: "FFS Android ऐप खोलें", tnFfsLabel: "तमिलनाडु FFS पोर्टल",
+  nanoAlternativeLabel: "विकल्प: IFFCO Bazar पर Nano Urea / Nano DAP खरीदें",
+  companyStoresLabel: "आधिकारिक कंपनी स्टोर से सीधे खरीदें", companyStoresHint: "आधिकारिक कंपनी स्टोर — कोई मार्केटप्लेस कमीशन नहीं।",
+  companionTitle: "अनुशंसित सहायक इनपुट", companionHint: "आपके सब्सिडी उर्वरक बोरों के साथ चलने वाले बिना-सब्सिडी अतिरिक्त इनपुट।",
   priceOnMarketplaceNote: "कीमत और डिलीवरी मार्केटप्लेस पर दिखाई जाती है। नए टैब में खुलेगा।",
   fcoBadge: "सब्सिडी FCO उर्वरक — स्थानीय सरकारी / PACS / मंडल डीलर पर उपलब्ध (आधार e-PoS आवश्यक)",
   addToListLabel: "मंडी खरीद सूची में जोड़ें", addedToListLabel: "आपकी मंडी खरीद सूची में जोड़ा गया।",
@@ -172,7 +190,12 @@ const TA: AgriStoreUiStrings = {
   searchPlaceholder: "உரம் அல்லது உள்ளீட்டைத் தேடுக",
   searchAria: "பொருட்களைத் தேடுக", cropAria: "பயிர் வகையால் வடிகட்டுக", categoryAria: "வகையால் வடிகட்டுக",
   allCropsLabel: "அனைத்து பயிர்களும்", allCategoriesLabel: "அனைத்து வகைகளும்", cropsLabel: "பயிர்கள்",
-  buyOnAmazon: "Amazon-ல் வாங்கவும்", buyOnFlipkart: "Flipkart-ல் வாங்கவும்", buyOnBighaat: "BigHaat-ல் வாங்கவும்",
+  buyOnAmazon: "Amazon-ல் வாங்கவும்", buyOnFlipkart: "Flipkart-ல் வாங்கவும்", buyOnBighaat: "BigHaat-ல் வாங்கவும்", buyOnAgroStar: "AgroStar-ல் வாங்கவும்",
+  govtBookingLabel: "அரசு போர்ட்டலில் (FFS) ஸ்லாட் புக் செய்யவும்", govtBookingCopiedNote: "மூட்டை பட்டியல் நகலெடுக்கப்பட்டது — ஸ்லாட் புக் செய்ய அரசு FFS போர்ட்டலில் ஒட்டவும்.",
+  checkStockLabel: "ஸ்டாக்கைப் பார்க்கவும் (e-Urvarak)", ffsAppLabel: "FFS Android ஆப் திறக்கவும்", tnFfsLabel: "தமிழ்நாடு FFS போர்ட்டல்",
+  nanoAlternativeLabel: "மாற்று: IFFCO Bazar-ல் Nano Urea / Nano DAP வாங்கவும்",
+  companyStoresLabel: "அதிகாரப்பூர்வ நிறுவன கடையிலிருந்து நேரடியாக வாங்கவும்", companyStoresHint: "அதிகாரப்பூர்வ நிறுவன கடைகள் — சந்தை கமிஷன் இல்லை.",
+  companionTitle: "பரிந்துரைக்கப்பட்ட துணை உள்ளீடுகள்", companionHint: "உங்கள் மானிய உர மூட்டைகளுடன் சேரும் மானியமற்ற கூடுதல் உள்ளீடுகள்.",
   priceOnMarketplaceNote: "விலை & டெலிவரி சந்தையில் காட்டப்படும். புதிய டேப்பில் திறக்கும்.",
   fcoBadge: "மானிய FCO உரம் — உள்ளூர் அரசு / PACS / மண்டல் டீலரிடம் கிடைக்கும் (ஆதார் e-PoS தேவை)",
   addToListLabel: "மண்டி வாங்கும் பட்டியலில் சேர்க்கவும்", addedToListLabel: "உங்கள் மண்டி வாங்கும் பட்டியலில் சேர்க்கப்பட்டது.",

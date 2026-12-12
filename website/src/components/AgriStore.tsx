@@ -7,8 +7,9 @@ import {
 import { calculateSoilFertilizerPlan, type SoilCardProfile } from "../fertilizerCalculator";
 import {
   buildDealerWaitlistHref, buildMandiListText, buildMarketplaceLinks,
-  classifyProduct, fallbackCatalog, marketplaceQueryFor, mergeSupplementalCatalog,
-  readAffiliateEnv, readDealerWaitlistConfig, upsertMandiListLine,
+  classifyProduct, fallbackCatalog, getCompanionInputs, govtPortalUrl,
+  IFFCO_BAZAR_URL, marketplaceQueryFor, mergeSupplementalCatalog,
+  OFFICIAL_COMPANY_STORES, readAffiliateEnv, readDealerWaitlistConfig, upsertMandiListLine,
   type AgriChannel, type MandiListLine,
 } from "../agriStore";
 import { getAgriStoreUiStrings } from "../agriStoreUiText";
@@ -37,6 +38,12 @@ type Props = {
 };
 
 type ViewTab = "products" | "list" | "orders";
+
+const FFS_BOOKING_URL = govtPortalUrl("ffs-booking");
+const EURVARAK_URL = govtPortalUrl("eurvarak-stock");
+const FFS_APP_URL = govtPortalUrl("ffs-android-app");
+const TN_FFS_URL = govtPortalUrl("tn-ffs");
+const companionIds = new Set(getCompanionInputs(fallbackCatalog()).map((p) => p.id));
 
 const LIST_KEY = "ayvam-agri-store-list-v1";
 const NOTIFY_KEY = "ayvam-agri-store-notify-v1";
@@ -254,6 +261,34 @@ export default function AgriStore({
     } catch { setError(listText.split("\n")[0]); }
   };
 
+  const copyBagListForProduct = async (product: StoreProduct) => {
+    const line = list.find((l) => l.productId === product.id);
+    const text = buildMandiListText(
+      [{ productId: product.id, quantity: line?.quantity ?? 1, recommendedDosage: line?.recommendedDosage, requiresReview: line?.requiresReview, name: product.name, packSize: product.packSize }],
+      s.listTitle,
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage(s.govtBookingCopiedNote);
+    } catch { /* clipboard may be blocked; portal still opens */ }
+    window.open(FFS_BOOKING_URL, "_blank", "noopener,noreferrer");
+  };
+
+  const bookSlotOnGovtPortal = async () => {
+    try {
+      await navigator.clipboard.writeText(listText);
+      setMessage(s.govtBookingCopiedNote);
+      setCopied(true); window.setTimeout(() => setCopied(false), 2000);
+    } catch { /* portal still opens below */ }
+    window.open(FFS_BOOKING_URL, "_blank", "noopener,noreferrer");
+  };
+
+  const companionInputs = useMemo(() => {
+    const inCatalog = getCompanionInputs(products, 3);
+    const chosen = inCatalog.length ? inCatalog : getCompanionInputs(fallbackCatalog(), 3);
+    return chosen.filter((p) => companionIds.has(p.id) || inCatalog.length > 0);
+  }, [products]);
+
   const printList = () => {
     const node = printRef.current; if (!node) return;
     const win = window.open("", "_blank", "noopener,noreferrer");
@@ -388,6 +423,31 @@ export default function AgriStore({
                         className="mt-4 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
                         {onList ? `✓ ${s.inListLabel}` : s.addToListLabel}
                       </button>
+                      <div className="mt-3 grid gap-2">
+                        <button type="button" onClick={() => void copyBagListForProduct(product)}
+                          className="w-full rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 sm:w-auto">
+                          🏛️ {s.govtBookingLabel}
+                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <a href={EURVARAK_URL} target="_blank" rel="noopener noreferrer"
+                            className="w-full rounded-xl border border-emerald-600 px-3 py-2 text-center text-xs font-bold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-200 dark:hover:bg-emerald-950 sm:w-auto">
+                            {s.checkStockLabel}
+                          </a>
+                          <a href={FFS_APP_URL} target="_blank" rel="noopener noreferrer"
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-center text-xs font-bold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800 sm:w-auto">
+                            {s.ffsAppLabel}
+                          </a>
+                          <a href={TN_FFS_URL} target="_blank" rel="noopener noreferrer"
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-center text-xs font-bold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800 sm:w-auto">
+                            {s.tnFfsLabel}
+                          </a>
+                        </div>
+                        <a href={IFFCO_BAZAR_URL} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-xl bg-amber-100 px-3 py-2.5 text-center text-xs font-bold text-amber-950 hover:bg-amber-200 dark:bg-amber-950/50 dark:text-amber-100 sm:w-auto">
+                          {s.nanoAlternativeLabel}
+                        </a>
+                        <p className="text-[11px] opacity-60">{s.govtBookingCopiedNote}</p>
+                      </div>
                     </>
                   ) : (
                     <>
@@ -396,18 +456,35 @@ export default function AgriStore({
                           className="block w-full rounded-xl bg-amber-500 px-4 py-3 text-center text-sm font-bold text-slate-950 hover:bg-amber-600">
                           🛒 {s.buyOnAmazon}
                         </a>
+                        <a href={links.bighaat} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-center text-sm font-bold text-white hover:bg-emerald-700">
+                          {s.buyOnBighaat}
+                        </a>
+                        <a href={links.agrostar} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-xl bg-lime-700 px-4 py-2.5 text-center text-sm font-bold text-white hover:bg-lime-800">
+                          {s.buyOnAgroStar}
+                        </a>
                         <div className="grid grid-cols-2 gap-2">
                           <a href={links.flipkart} target="_blank" rel="noopener noreferrer"
                             className="block rounded-xl bg-indigo-600 px-3 py-2.5 text-center text-sm font-bold text-white hover:bg-indigo-700">
                             {s.buyOnFlipkart}
                           </a>
-                          <a href={links.bighaat} target="_blank" rel="noopener noreferrer"
-                            className="block rounded-xl bg-emerald-600 px-3 py-2.5 text-center text-sm font-bold text-white hover:bg-emerald-700">
-                            {s.buyOnBighaat}
-                          </a>
+                          <span />
                         </div>
                       </div>
                       <p className="mt-2 text-[11px] opacity-60">{s.priceOnMarketplaceNote}</p>
+                      <details className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                        <summary className="cursor-pointer text-sm font-bold">{s.companyStoresLabel}</summary>
+                        <p className="mt-1 text-[11px] opacity-60">{s.companyStoresHint}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {OFFICIAL_COMPANY_STORES.map((store) => (
+                            <a key={store.id} href={store.url} target="_blank" rel="noopener noreferrer" title={store.note}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-xs font-bold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800 sm:w-auto">
+                              {store.name}
+                            </a>
+                          ))}
+                        </div>
+                      </details>
                     </>
                   )}
                 </article>
@@ -471,6 +548,61 @@ export default function AgriStore({
                 {s.clearListLabel}
               </button>
             </div>
+            <div className="flex flex-wrap gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+              <button type="button" onClick={() => void bookSlotOnGovtPortal()} disabled={listDetails.length === 0}
+                className="w-full rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 sm:w-auto">
+                🏛️ {s.govtBookingLabel}
+              </button>
+              <a href={EURVARAK_URL} target="_blank" rel="noopener noreferrer"
+                className="w-full rounded-xl border border-emerald-600 px-4 py-2.5 text-center text-sm font-bold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-200 dark:hover:bg-emerald-950 sm:w-auto">
+                {s.checkStockLabel}
+              </a>
+              <a href={FFS_APP_URL} target="_blank" rel="noopener noreferrer"
+                className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-center text-sm font-bold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800 sm:w-auto">
+                {s.ffsAppLabel}
+              </a>
+              <a href={TN_FFS_URL} target="_blank" rel="noopener noreferrer"
+                className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-center text-sm font-bold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800 sm:w-auto">
+                {s.tnFfsLabel}
+              </a>
+              <a href={IFFCO_BAZAR_URL} target="_blank" rel="noopener noreferrer"
+                className="w-full rounded-xl bg-amber-100 px-4 py-2.5 text-center text-sm font-bold text-amber-950 hover:bg-amber-200 dark:bg-amber-950/50 dark:text-amber-100 sm:w-auto">
+                {s.nanoAlternativeLabel}
+              </a>
+            </div>
+            <section aria-label={s.companionTitle} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <h3 className="font-bold">{s.companionTitle}</h3>
+              <p className="mt-1 text-xs opacity-70">{s.companionHint}</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                {companionInputs.map((product) => {
+                  const clinks = buildMarketplaceLinks(marketplaceQueryFor(product), affiliateConfig);
+                  return (
+                    <article key={product.id} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                      <h4 className="text-sm font-bold">{product.name}</h4>
+                      <p className="text-xs opacity-70">{product.packSize}</p>
+                      <div className="mt-2 grid gap-2">
+                        <a href={clinks.bighaat} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-lg bg-emerald-600 px-3 py-2 text-center text-xs font-bold text-white hover:bg-emerald-700 sm:w-auto">
+                          {s.buyOnBighaat}
+                        </a>
+                        <a href={clinks.agrostar} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-lg bg-lime-700 px-3 py-2 text-center text-xs font-bold text-white hover:bg-lime-800 sm:w-auto">
+                          {s.buyOnAgroStar}
+                        </a>
+                        <a href={clinks.amazon} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-lg bg-amber-500 px-3 py-2 text-center text-xs font-bold text-slate-950 hover:bg-amber-600 sm:w-auto">
+                          {s.buyOnAmazon}
+                        </a>
+                        <a href={clinks.flipkart} target="_blank" rel="noopener noreferrer"
+                          className="block w-full rounded-lg bg-indigo-600 px-3 py-2 text-center text-xs font-bold text-white hover:bg-indigo-700 sm:w-auto">
+                          {s.buyOnFlipkart}
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
             {listDetails.length > 0 && <pre className="max-w-full whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">{listText}</pre>}
           </aside>
         </div>

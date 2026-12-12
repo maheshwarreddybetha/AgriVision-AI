@@ -7,11 +7,60 @@ export interface AffiliateEnvConfig {
   flipkartAffid?: string;
   /** Full prefix template containing "{query}" or a bare BigHaat affiliate ref. */
   bighaatPrefix?: string;
+  /** Full prefix template containing "{query}" or a bare AgroStar affiliate ref. */
+  agrostarPrefix?: string;
 }
 
 const FALLBACK_AMAZON = "https://www.amazon.in/s?k={query}";
 const FALLBACK_FLIPKART = "https://www.flipkart.com/search?q={query}";
 const FALLBACK_BIGHAAT = "https://www.bighaat.com/search?q={query}";
+const FALLBACK_AGROSTAR = "https://www.agrostar.in/search?q={query}";
+
+/**
+ * Tier 1 — Official Government Subsidy Portals.
+ * Subsidized FCO fertilizers (Urea, DAP, MOP, NPK) are booked/stocked via
+ * these portals; they may only be sold at authorised outlets on Aadhaar e-PoS.
+ */
+export interface GovtFertilizerPortal {
+  id: "ffs-booking" | "eurvarak-stock" | "ffs-android-app" | "tn-ffs";
+  url: string;
+}
+
+export const GOVT_FERTILIZER_PORTALS: GovtFertilizerPortal[] = [
+  { id: "ffs-booking", url: "https://fsas.agriwelfare.gov.in/" },
+  { id: "eurvarak-stock", url: "https://urvarak.nic.in/" },
+  { id: "ffs-android-app", url: "https://play.google.com/store/search?q=Framework+for+Fertilizer+Sale&c=apps" },
+  { id: "tn-ffs", url: "https://tnagriculture.in/people_app/fertilizer/ffs/en/20/2020" },
+];
+
+/** Tier 2 — Official Fertilizer & Agri-Input Company Stores (buy direct). */
+export interface OfficialCompanyStore {
+  id: string; name: string; url: string; note: string;
+}
+
+export const OFFICIAL_COMPANY_STORES: OfficialCompanyStore[] = [
+  { id: "iffco-bazar", name: "IFFCO Bazar", url: "https://www.iffcobazar.in/", note: "Nano Urea, Nano DAP, water-soluble NPK, Sagarika, bio-fertilizers" },
+  { id: "kribhco", name: "KRIBHCO", url: "https://www.kribhco.net/", note: "Bio-fertilizers & certified seeds" },
+  { id: "coromandel-gromor", name: "Coromandel Gromor", url: "https://www.coromandel.biz/", note: "Specialty nutrients & crop protection" },
+  { id: "mahadhan", name: "Mahadhan", url: "https://www.mahadhan.co.in/", note: "Crop-specific NPK & micronutrients" },
+  { id: "yara-india", name: "Yara India", url: "https://www.yara.in/", note: "Foliar & water-soluble crop nutrition" },
+  { id: "upl-nurture", name: "UPL / nurture.farm", url: "https://nurture.farm/", note: "Crop protection & bio-stimulants" },
+];
+
+export const IFFCO_BAZAR_URL = "https://www.iffcobazar.in/";
+
+/** Tier 3 — Affiliate Marketplaces (multi-brand e-commerce & agri-input platforms). */
+export interface AffiliateMarketplace {
+  id: "bighaat" | "agrostar" | "amazon" | "flipkart";
+  name: string; baseUrl: string;
+}
+
+export const AFFILIATE_MARKETPLACES: AffiliateMarketplace[] = [
+  { id: "bighaat", name: "BigHaat", baseUrl: "https://www.bighaat.com/" },
+  { id: "agrostar", name: "AgroStar", baseUrl: "https://www.agrostar.in/" },
+  { id: "amazon", name: "Amazon India", baseUrl: "https://www.amazon.in/" },
+  { id: "flipkart", name: "Flipkart", baseUrl: "https://www.flipkart.com/" },
+];
 
 function trimOrUndefined(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -25,6 +74,7 @@ export function readAffiliateEnv(
     amazonTag: trimOrUndefined(source.VITE_AMAZON_AFFILIATE_TAG),
     flipkartAffid: trimOrUndefined(source.VITE_FLIPKART_AFFID),
     bighaatPrefix: trimOrUndefined(source.VITE_BIGHAAT_AFFILIATE_PREFIX),
+    agrostarPrefix: trimOrUndefined(source.VITE_AGROSTAR_AFFILIATE_PREFIX),
   };
 }
 
@@ -100,10 +150,40 @@ export function isOnlineBuyable(product: Pick<StoreProduct, "id" | "name" | "cat
 }
 
 
-export interface MarketplaceLinks { amazon: string; flipkart: string; bighaat: string; }
+export function buildAgroStarUrl(
+  query: string,
+  config: AffiliateEnvConfig = {},
+): string {
+  const encoded = encodeURIComponent(query.trim());
+  const prefix = trimOrUndefined(config.agrostarPrefix);
+  if (!prefix) return FALLBACK_AGROSTAR.replace("{query}", encoded);
+  if (prefix.includes("{query}")) return prefix.replaceAll("{query}", encoded);
+  if (prefix.startsWith("&") || prefix.startsWith("?")) {
+    return `https://www.agrostar.in/search?q=${encoded}${prefix}`;
+  }
+  return `https://www.agrostar.in/search?q=${encoded}&affid=${encodeURIComponent(prefix)}`;
+}
+
+export interface MarketplaceLinks { amazon: string; flipkart: string; bighaat: string; agrostar: string; }
 
 export function buildMarketplaceLinks(query: string, config: AffiliateEnvConfig = {}): MarketplaceLinks {
-  return { amazon: buildAmazonUrl(query, config), flipkart: buildFlipkartUrl(query, config), bighaat: buildBigHaatUrl(query, config) };
+  return { amazon: buildAmazonUrl(query, config), flipkart: buildFlipkartUrl(query, config), bighaat: buildBigHaatUrl(query, config), agrostar: buildAgroStarUrl(query, config) };
+}
+
+export function govtPortalUrl(id: GovtFertilizerPortal["id"]): string {
+  return GOVT_FERTILIZER_PORTALS.find((p) => p.id === id)?.url ?? GOVT_FERTILIZER_PORTALS[0].url;
+}
+
+export function getCompanionInputs(products: StoreProduct[], limit = 3): StoreProduct[] {
+  const seen = new Set<string>();
+  const result: StoreProduct[] = [];
+  for (const product of products) {
+    if (classifyProduct(product) !== "online" || seen.has(product.id)) continue;
+    seen.add(product.id);
+    result.push(product);
+    if (result.length >= limit) break;
+  }
+  return result;
 }
 
 export const SUPPLEMENTAL_ONLINE_PRODUCTS: StoreProduct[] = [

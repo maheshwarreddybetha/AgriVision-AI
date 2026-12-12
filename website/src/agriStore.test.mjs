@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildAmazonUrl, buildBigHaatUrl, buildDealerWaitlistHref, buildFlipkartUrl,
+  AFFILIATE_MARKETPLACES, buildAgroStarUrl, buildAmazonUrl, buildBigHaatUrl, buildDealerWaitlistHref, buildFlipkartUrl,
   buildMandiListText, buildMarketplaceLinks, classifyProduct, fallbackCatalog,
-  isOnlineBuyable, isSubsidizedFco, marketplaceQueryFor, mergeSupplementalCatalog,
+  getCompanionInputs, GOVT_FERTILIZER_PORTALS, govtPortalUrl, isOnlineBuyable, isSubsidizedFco,
+  marketplaceQueryFor, mergeSupplementalCatalog, OFFICIAL_COMPANY_STORES,
   readAffiliateEnv, upsertMandiListLine,
 } from "./agriStore.ts";
 import { getAgriStoreLanguage, getAgriStoreUiStrings } from "./agriStoreUiText.ts";
@@ -33,10 +34,42 @@ test("affiliate URLs attach tracking tags when env IDs are present", () => {
 
 test("readAffiliateEnv trims and drops blank values", () => {
   assert.deepEqual(
-    readAffiliateEnv({ VITE_AMAZON_AFFILIATE_TAG: "  ayvam-21 ", VITE_FLIPKART_AFFID: "", VITE_BIGHAAT_AFFILIATE_PREFIX: "  " }),
-    { amazonTag: "ayvam-21", flipkartAffid: undefined, bighaatPrefix: undefined },
+    readAffiliateEnv({ VITE_AMAZON_AFFILIATE_TAG: "  ayvam-21 ", VITE_FLIPKART_AFFID: "", VITE_BIGHAAT_AFFILIATE_PREFIX: "  ", VITE_AGROSTAR_AFFILIATE_PREFIX: " ag-01 " }),
+    { amazonTag: "ayvam-21", flipkartAffid: undefined, bighaatPrefix: undefined, agrostarPrefix: "ag-01" },
   );
-  assert.deepEqual(readAffiliateEnv({}), { amazonTag: undefined, flipkartAffid: undefined, bighaatPrefix: undefined });
+  assert.deepEqual(readAffiliateEnv({}), { amazonTag: undefined, flipkartAffid: undefined, bighaatPrefix: undefined, agrostarPrefix: undefined });
+});
+
+test("3-tier buying architecture configs", () => {
+  assert.deepEqual(GOVT_FERTILIZER_PORTALS.map((p) => p.url), [
+    "https://fsas.agriwelfare.gov.in/",
+    "https://urvarak.nic.in/",
+    "https://play.google.com/store/search?q=Framework+for+Fertilizer+Sale&c=apps",
+    "https://tnagriculture.in/people_app/fertilizer/ffs/en/20/2020",
+  ]);
+  assert.equal(govtPortalUrl("ffs-booking"), "https://fsas.agriwelfare.gov.in/");
+  assert.deepEqual(OFFICIAL_COMPANY_STORES.map((s) => s.url), [
+    "https://www.iffcobazar.in/",
+    "https://www.kribhco.net/",
+    "https://www.coromandel.biz/",
+    "https://www.mahadhan.co.in/",
+    "https://www.yara.in/",
+    "https://nurture.farm/",
+  ]);
+  assert.deepEqual(AFFILIATE_MARKETPLACES.map((m) => m.baseUrl), [
+    "https://www.bighaat.com/",
+    "https://www.agrostar.in/",
+    "https://www.amazon.in/",
+    "https://www.flipkart.com/",
+  ]);
+  assert.equal(buildAgroStarUrl("Neem Cake 25 kg"), "https://www.agrostar.in/search?q=Neem%20Cake%2025%20kg");
+  assert.equal(buildAgroStarUrl("Neem Cake 25 kg", { agrostarPrefix: "ag-01" }),
+    "https://www.agrostar.in/search?q=Neem%20Cake%2025%20kg&affid=ag-01");
+  const links = buildMarketplaceLinks("Neem Cake 25 kg", {});
+  assert.ok(links.agrostar.startsWith("https://www.agrostar.in/search"));
+  const companions = getCompanionInputs(fallbackCatalog());
+  assert.equal(companions.length, 3);
+  assert.ok(companions.every((p) => classifyProduct(p) === "online"));
 });
 
 test("subsidized FCO vs online-buyable classification", () => {
