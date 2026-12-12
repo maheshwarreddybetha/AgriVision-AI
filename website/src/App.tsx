@@ -22,6 +22,8 @@ import {
 } from "./offlineSpeech";
 import CropCalendar from "./components/CropCalendar";
 import CropLibrary from "./components/CropLibrary";
+import CommunityForum from "./components/CommunityForum";
+import MandiPrices from "./components/MandiPrices";
 import FertilizerStore from "./components/FertilizerStore";
 import SchemesDirectory from "./components/SchemesDirectory";
 import {
@@ -294,6 +296,8 @@ const translations: Record<Language, Record<string, string>> = {
     smartFarmingFuture: "Smart farming for a better future",
     cropCalendar: "Crop Calendar",
     cropLibrary: "Pests & Diseases Library",
+    communityForum: "Kisan Chaupal",
+    mandiPrices: "Mandi Prices",
 
   },
   as: {
@@ -1072,6 +1076,8 @@ const translations: Record<Language, Record<string, string>> = {
     farmsRegistered: "खेत पंजीकृत",
     cropCalendar: "फसल कैलेंडर",
     cropLibrary: "कीट और रोग पुस्तकालय",
+    communityForum: "किसान चौपाल",
+    mandiPrices: "मंडी भाव",
 
     addFirstFarm: "पहला खेत जोड़ें",
     totalArea: "कुल क्षेत्रफल",
@@ -3149,6 +3155,8 @@ const translations: Record<Language, Record<string, string>> = {
     goodNight: "இரவு வணக்கம் விவசாயி!",
     cropCalendar: "பயிர் நாட்காட்டி",
     cropLibrary: "பூச்சிகள் & நோய்கள் நூலகம்",
+    communityForum: "கிசான் சௌபால்",
+    mandiPrices: "மண்டி விலைகள்",
 
     farmLocation: "பண்ணை இருப்பிடம்",
     addLocation: "இருப்பிடத்தைச் சேர்க்கவும்",
@@ -3301,6 +3309,8 @@ const translations: Record<Language, Record<string, string>> = {
     goodNight: "శుభ రాత్రి రైతన్న!",
     cropCalendar: "పంట క్యాలెండర్",
     cropLibrary: "చీడపీడలు & వ్యాధుల గ్రంథాలయం",
+    communityForum: "కిసాన్ చౌపాల్",
+    mandiPrices: "మండి ధరలు",
 
     farmLocation: "పొలం స్థానం",
     addLocation: "స్థానం జోడించండి",
@@ -4310,6 +4320,16 @@ function App() {
       name: "Pests & Diseases Library",
       label: t.cropLibrary || "Pests & Diseases Library",
       icon: "🐛",
+    },
+    {
+      name: "Kisan Chaupal",
+      label: t.communityForum || "Kisan Chaupal",
+      icon: "💬",
+    },
+    {
+      name: "Mandi Prices",
+      label: t.mandiPrices || "Mandi Prices",
+      icon: "📊",
     },
     {
       name: "Disease Detection",
@@ -10531,6 +10551,24 @@ const renderWeatherPage = () => {
             <CropLibrary
               key={authFarmer?.id || "guest"}
               language={language}
+            />
+          )}
+
+          {activePage === "Kisan Chaupal" && (
+            <CommunityForum
+              key={authFarmer?.id || "guest"}
+              language={language}
+              profile={authFarmer}
+              farms={farms}
+            />
+          )}
+
+          {activePage === "Mandi Prices" && (
+            <MandiPrices
+              key={authFarmer?.id || "guest"}
+              language={language}
+              profile={authFarmer}
+              farms={farms}
             />
           )}
 
