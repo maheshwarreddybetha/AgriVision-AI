@@ -40,6 +40,15 @@
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Crop Disease Detection: guided leaf camera uses
+         navigator.mediaDevices.getUserMedia inside the Capacitor WebView
+         (BridgeWebChromeClient.onPermissionRequest) and gallery upload uses
+         <input type="file" accept="image/*"> (onShowFileChooser). Both are
+         silently denied without these declarations. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries>
         <intent>

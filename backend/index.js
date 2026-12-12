@@ -8,7 +8,9 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const {
   analyzeImageWithGemini,
+  analyzeImageWithFallbackChain,
   getGeminiConfig,
+  getOpenAIConfig,
 } = require("./routes/diseaseVision");
 const cropData = require("./cropData");
 const {
@@ -2677,48 +2679,57 @@ app.post(
                 req.file.originalname
               );
       } catch (modelError) {
-        modelFailureReason = String(
+        // Keep only the first meaningful line: TensorFlow/Python stderr can
+        // be dozens of lines of platform warnings that would otherwise bloat
+        // every fallbackReason we return.
+        const rawFailure = String(
           modelError?.message || modelError || "AYVAM model inference failed."
         );
+        const meaningfulLines = rawFailure
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(
+            (line) =>
+              line &&
+              !/^(I|W)\d{4}\s/.test(line) &&
+              !/^WARNING:/.test(line) &&
+              !/oneDNN|TensorFlow binary is optimized|enable the following instructions|rebuild TensorFlow/.test(
+                line,
+              ),
+          );
+        modelFailureReason = (
+          meaningfulLines[0] || "AYVAM model inference failed."
+        ).slice(0, 300);
         console.error(
           `AYVAM ${cropContext} model failed; trying cloud vision fallback. Reason: ${modelFailureReason}`
         );
 
-        const geminiConfig = getGeminiConfig();
-        if (geminiConfig.configured) {
-          try {
-            const cloud = await analyzeImageWithGemini({
-              imageBuffer: req.file.buffer,
-              mimeType: req.file.mimetype,
-              language,
-              crop: cropContext,
-            });
-            return res.json({
-              success: true,
-              result: {
-                ...normalizeDiseaseResult(cloud.result),
-                diagnosisSource: "cloud-vision",
-                fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used Cloud Vision AI instead.`,
-              },
-              farmContextUsed: Boolean(farmContext),
-              language,
-              model: cloud.model,
-              diagnosisSource: "cloud-vision",
-              fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used Cloud Vision AI instead.`,
-            });
-          } catch (cloudError) {
-            console.error("Cloud vision fallback failed:", cloudError.message);
-            modelFailureReason = `${modelFailureReason} Cloud vision fallback also failed: ${cloudError.message}`;
-          }
-        } else {
-          modelFailureReason = `${modelFailureReason} Cloud vision fallback unavailable: GEMINI_API_KEY is not configured on the backend.`;
-        }
-        throw Object.assign(
-          new Error(
-            `Unable to analyze the crop image on the server. ${modelFailureReason}`
-          ),
-          { code: "DISEASE_ANALYSIS_FAILED", cause: modelFailureReason }
-        );
+        // Graceful provider chain: Gemini -> OpenAI -> rule-based symptom
+        // guidance. analyzeImageWithFallbackChain never throws, so the
+        // farmer always gets a screening result instead of a bare 500.
+        const cloud = await analyzeImageWithFallbackChain({
+          imageBuffer: req.file.buffer,
+          mimeType: req.file.mimetype,
+          language,
+          crop: cropContext,
+        });
+        const cloudFailureReason = cloud.failures?.length
+          ? ` ${cloud.failures.join(" ")}`
+          : "";
+        return res.json({
+          success: true,
+          result: {
+            ...normalizeDiseaseResult(cloud.result),
+            diagnosisSource: cloud.diagnosisSource,
+            fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used ${cloud.model} instead.${cloudFailureReason}`,
+          },
+          farmContextUsed: Boolean(farmContext),
+          language,
+          model: cloud.model,
+          diagnosisSource: cloud.diagnosisSource,
+          provider: cloud.provider,
+          fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used ${cloud.model} instead.${cloudFailureReason}`,
+        });
       }
 
       // --------------------------------------------------
@@ -2824,6 +2835,7 @@ app.post(
             ? String(error.message)
             : "Unknown server error while running the crop model.";
       const geminiConfigured = getGeminiConfig().configured;
+      const openaiConfigured = getOpenAIConfig().configured;
       return res.status(500).json({
         success: false,
         code:
@@ -2831,8 +2843,9 @@ app.post(
         message: `Unable to analyze the crop image on the server. Reason: ${reason}`,
         reason,
         geminiConfigured,
+        openaiConfigured,
         hint:
-          "If the Python model is unavailable, set GEMINI_API_KEY on the backend to enable the Cloud Vision AI fallback, or use the app's offline analyzer.",
+          "If the Python model is unavailable, set GEMINI_API_KEY or OPENAI_API_KEY on the backend to enable cloud vision; otherwise the rule-based/offline analyzer is used automatically.",
       });
     }
   }

@@ -57,6 +57,10 @@ import {
   type SupportedCrop,
 } from "./diseaseDiagnosis";
 import {
+  compressLeafImage,
+  MAX_SELECTABLE_IMAGE_BYTES,
+} from "./imageCompression";
+import {
   calculateSoilFertilizerPlan,
   type SoilCardProfile,
 } from "./fertilizerCalculator";
@@ -3995,6 +3999,12 @@ function App() {
   const [isDiseaseAnalyzing, setIsDiseaseAnalyzing] =
     useState(false);
 
+  // Step-by-step status shown while compressing/uploading ("Compressing
+  // leaf photo..." -> "Analyzing with AI...") so a slow mobile upload or a
+  // waking Render instance never looks like a frozen app.
+  const [diseaseProgress, setDiseaseProgress] =
+    useState("");
+
   const [diseaseResult, setDiseaseResult] =
     useState<any>(null);
 
@@ -5590,8 +5600,11 @@ useEffect(() => {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setDiseaseError("Please select an image smaller than 10 MB.");
+    // Mobile camera photos are often 4-12 MB: accept them here and shrink
+    // them on a canvas (max 1024px, JPEG 0.8) at analysis time instead of
+    // rejecting the photo the farmer just took. 25 MB is a sanity ceiling.
+    if (file.size > MAX_SELECTABLE_IMAGE_BYTES) {
+      setDiseaseError("Please select a smaller image (under 25 MB).");
       return;
     }
 
@@ -5686,6 +5699,7 @@ useEffect(() => {
     setIsDiseaseAnalyzing(true);
     setDiseaseError("");
     setDiseaseResult(null);
+    setDiseaseProgress("Compressing leaf photo...");
 
     let runOfflineDiagnosis: (() => Promise<void>) | null = null;
     try {
@@ -5789,9 +5803,17 @@ useEffect(() => {
         console.warn("Could not assess crop image lighting:", lightingError);
       }
 
+      // Shrink mobile camera photos (often 4-12 MB) on a canvas to <=1024px /
+      // JPEG 0.8 before upload so they never hit Render/Express payload
+      // limits or time out on slow mobile data. Falls back to the original
+      // file if the browser cannot decode/re-encode it.
+      const uploadImage = await compressLeafImage(diseaseImage).catch(
+        () => diseaseImage
+      );
+
       const formData = new FormData();
 
-      formData.append("image", diseaseImage);
+      formData.append("image", uploadImage);
       formData.append("language", language);
 
       const farmContextPayload = selectedFarm
@@ -5822,15 +5844,30 @@ useEffect(() => {
         JSON.stringify(farmContextPayload)
       );
 
-      const response = await apiFetch(
-        buildApiUrl("/api/disease-detection"),
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
+      setDiseaseProgress("Analyzing with AI...");
 
-      const data = await response.json();
+      // 35s AbortController budget survives a cold-starting Render instance;
+      // on timeout (or any other failure) the catch below falls back to the
+      // on-device offline analyzer instead of a dead-end error.
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+
+      let response: Response;
+      let data: any;
+      try {
+        response = await apiFetch(
+          buildApiUrl("/api/disease-detection"),
+          {
+            method: "POST",
+            body: formData,
+            signal: controller.signal,
+          }
+        );
+
+        data = await response.json();
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
 
       if (!response.ok || !data.success) {
         const reason =
@@ -5923,6 +5960,7 @@ useEffect(() => {
       const supportedForFallback = getSupportedDiseaseCrop(selectedCrop);
       if (runOfflineDiagnosis && supportedForFallback) {
         try {
+          setDiseaseProgress("Analyzing on this device (offline)...");
           await runOfflineDiagnosis();
           const backendReason = formatBackendError(
             error,
@@ -5953,6 +5991,78 @@ useEffect(() => {
             )}`
           );
         }
+      } else if (runOfflineDiagnosis) {
+        // Crop without a bundled on-device model (not Rice/Cotton/Chilli):
+        // still complete on-device with the symptom/leaf-color heuristic so
+        // the farmer is never stuck on an error screen. The badge clearly
+        // notes this was offline analysis.
+        try {
+          setDiseaseProgress("Analyzing on this device (offline)...");
+          const offline = await import("./offlineDisease");
+          // Heuristic stand-in crop only drives the colour-pattern mapping;
+          // the farmer's actual crop is named in the result below.
+          const heuristic = await offline.runHeuristicDiseaseInference(
+            "rice",
+            diseaseImage,
+            voiceTranscript
+          );
+          setDiseaseResult({
+            status: "uncertain",
+            disease: `${selectedCrop} — needs field check`,
+            diseaseName: `${selectedCrop} — needs field check`,
+            confidence: heuristic.confidence,
+            imageConfidence: heuristic.confidence,
+            symptoms: heuristic.heuristicReasons,
+            symptomLabels: heuristic.heuristicReasons,
+            candidateDiseases: [],
+            summary:
+              "Online analysis was unavailable, so this photo was screened on this device with the offline symptom & leaf-color analyzer. It is image-based screening only, not a laboratory diagnosis — confirm symptoms in the field before treatment.",
+            possibleCauses: [],
+            recommendedActions: [
+              "Inspect several plants and compare symptoms with local agricultural guidance.",
+              "Avoid treatment decisions based only on this screening result.",
+              "Retry with a connection for a crop-specific AI analysis.",
+            ],
+            prevention: [],
+            precautions: [
+              "Offline analysis: no crop-trained model was available for this crop on this device.",
+              ...(heuristic.lightingPoor
+                ? ["Image lighting or contrast may reduce screening reliability."]
+                : []),
+            ],
+            model: heuristic.model,
+            diagnosisSource: "heuristic",
+            heuristicReasons: heuristic.heuristicReasons,
+            fallbackReason: `Online analysis unavailable (${formatBackendError(
+              error,
+              "Online analysis failed."
+            )}); completed with offline analysis on this device.`,
+            offline: true,
+          });
+          try {
+            offline.queueOfflineDiagnosis({
+              crop: "rice",
+              disease: heuristic.disease,
+              confidence: heuristic.confidence,
+              symptoms: heuristic.heuristicReasons,
+              model: heuristic.model,
+            });
+            setOfflineQueueCount(offline.getQueuedOfflineDiagnosisCount());
+          } catch (queueError) {
+            console.warn("Could not queue offline diagnosis:", queueError);
+          }
+        } catch (offlineError) {
+          console.error("Offline disease inference failed:", offlineError);
+          setDiseaseError(
+            `Analysis could not be completed. Online: ${formatBackendError(
+              error,
+              "Online analysis failed."
+            )} Offline analyzer: ${formatBackendError(
+              offlineError,
+              "Offline LiteRT/heuristic analyzer failed."
+            )}`
+          );
+        }
       } else {
         setDiseaseError(
           formatBackendError(
@@ -5965,6 +6075,7 @@ useEffect(() => {
       }
     } finally {
       setIsDiseaseAnalyzing(false);
+      setDiseaseProgress("");
     }
   };
 
@@ -5979,6 +6090,7 @@ useEffect(() => {
     setDiseaseImagePreview("");
     setDiseaseResult(null);
     setDiseaseError("");
+    setDiseaseProgress("");
   };
 
   useEffect(() => {
@@ -8156,6 +8268,17 @@ useEffect(() => {
                   <h3>
                     {diseaseLabels.analyzing}
                   </h3>
+
+                  <p
+                    aria-live="polite"
+                    style={{
+                      fontSize: "13px",
+                      opacity: 0.85,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {diseaseProgress || diseaseLabels.analyzing}
+                  </p>
 
                   <p
                     style={{
