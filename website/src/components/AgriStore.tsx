@@ -201,6 +201,9 @@ export default function AgriStore({
       }),
     );
     setMessage(s.addedToListLabel);
+    // Selecting a subsidized FCO item opens the Mandi Dosage Slip directly.
+    setChannel("subsidized");
+    setView("list");
   };
 
   const setListQuantity = (productId: string, quantity: number) => {
@@ -260,7 +263,7 @@ export default function AgriStore({
 
 
   return (
-    <section className="mx-auto max-w-7xl space-y-5 pb-10">
+    <section className="mx-auto max-w-7xl min-w-0 space-y-5 pb-10">
       <header className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-6 dark:border-emerald-900 dark:from-emerald-950/50 dark:to-slate-950">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-300">{s.kicker}</p>
         <h1 className="mt-2 text-2xl font-bold">{s.title}</h1>
@@ -455,19 +458,19 @@ export default function AgriStore({
             </label>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={copyList} disabled={listDetails.length === 0}
-                className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50 sm:w-auto">
                 {copied ? `✓ ${s.copiedLabel}` : s.copyListLabel}
               </button>
               <button type="button" onClick={printList} disabled={listDetails.length === 0}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50 dark:border-slate-700">
+                className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50 sm:w-auto dark:border-slate-700">
                 {s.printLabel}
               </button>
               <button type="button" onClick={() => setList([])} disabled={listDetails.length === 0}
-                className="rounded-xl border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300">
+                className="w-full rounded-xl border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50 sm:w-auto dark:border-red-900 dark:text-red-300">
                 {s.clearListLabel}
               </button>
             </div>
-            {listDetails.length > 0 && <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">{listText}</pre>}
+            {listDetails.length > 0 && <pre className="max-w-full whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">{listText}</pre>}
           </aside>
         </div>
       )}

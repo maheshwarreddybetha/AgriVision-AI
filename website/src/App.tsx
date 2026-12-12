@@ -10799,6 +10799,27 @@ const renderWeatherPage = () => {
         </div>
       </main>
 
+      <nav className="mobile-bottom-nav" aria-label="Mobile">
+        {[
+          { name: "Dashboard", label: t.dashboard, icon: "🏠" },
+          { name: "Crop AI", label: t.cropAI, icon: "🌱" },
+          { name: "Disease Detection", label: t.disease, icon: "📷" },
+          { name: "Agri Store", label: "Agri Store", icon: "🛒" },
+          { name: "AI Assistant", label: t.aiAssistant, icon: "🤖" },
+        ].map((item) => (
+          <button
+            key={item.name}
+            type="button"
+            className={activePage === item.name ? "mobile-bottom-item active" : "mobile-bottom-item"}
+            aria-current={activePage === item.name ? "page" : undefined}
+            onClick={() => setActivePage(item.name)}
+          >
+            <span aria-hidden="true">{item.icon}</span>
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
       {showFarmModal && (
         <div
           className="modal-overlay"
