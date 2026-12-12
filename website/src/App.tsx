@@ -3782,17 +3782,6 @@ function App() {
     const [authSubmitting, setAuthSubmitting] =
     useState(false);
 
-  // Guests can scan a crop leaf without logging in: dismiss the onboarding
-  // wizard / login modal, remember the dismissal, and go straight to the
-  // Disease Detection page (which has no auth gate and works offline too).
-  const handleGuestDiseaseScan = () => {
-    localStorage.setItem("ayvam-onboarding-dismissed", "true");
-    setShowOnboarding(false);
-    setShowAuthModal(false);
-    setAuthError("");
-    setActivePage("Disease Detection");
-  };
-
       const [showAccountMenu, setShowAccountMenu] =
     useState(false);
 
@@ -5075,36 +5064,6 @@ useEffect(() => {
           </div>
         </div>
       </section>
-
-      {!authFarmer && (
-        <section
-          className="overview-card"
-          style={{
-            padding: "20px",
-            marginBottom: "20px",
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "12px",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            <strong>📷 Scan a crop leaf — no login needed</strong>
-            <div style={{ fontSize: "13px", opacity: 0.8, marginTop: "4px" }}>
-              Upload or photograph a leaf and get instant disease screening,
-              online or on this device.
-            </div>
-          </div>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={handleGuestDiseaseScan}
-          >
-            Scan Crop Disease →
-          </button>
-        </section>
-      )}
 
       <section className="section-heading">
         <div>
@@ -11374,24 +11333,6 @@ const renderWeatherPage = () => {
                     </button>
                   </p>
 
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={handleGuestDiseaseScan}
-                    style={{ width: "100%", marginTop: "14px" }}
-                  >
-                    📷 Scan Crop Disease Without Login
-                  </button>
-                  <p
-                    style={{
-                      textAlign: "center",
-                      marginTop: "8px",
-                      fontSize: "12px",
-                      color: "#64748b",
-                    }}
-                  >
-                    No account needed — works online or on this device.
-                  </p>
                 </>
               ) : (
                 <>
@@ -11500,7 +11441,6 @@ const renderWeatherPage = () => {
             localStorage.setItem("ayvam-onboarding-dismissed", "true");
             setShowOnboarding(false);
           }}
-          onGuestScan={handleGuestDiseaseScan}
         />
       )}
     </div>

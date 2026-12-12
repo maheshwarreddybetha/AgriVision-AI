@@ -60,8 +60,6 @@ type Props = {
   ) => void;
   onExistingLogin: () => void;
   onDismiss: () => void;
-  /** Optional: skip account setup and go straight to guest crop-disease scanning. */
-  onGuestScan?: () => void;
 };
 
 type LocationLevel = "state" | "district" | "block" | "village";
@@ -137,7 +135,6 @@ export default function OnboardingWizard({
   onComplete,
   onExistingLogin,
   onDismiss,
-  onGuestScan,
 }: Props) {
   const [step, setStep] = useState(0);
   const [authIntent, setAuthIntent] = useState<AuthIntent>("signup");
@@ -1493,22 +1490,6 @@ export default function OnboardingWizard({
                   Maybe later
                 </button>
               )}
-
-        {onGuestScan && (
-          <div className="px-6 pt-5 sm:px-9">
-            <button
-              type="button"
-              onClick={onGuestScan}
-              className="w-full rounded-xl bg-emerald-700 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 dark:focus:ring-emerald-900"
-            >
-              📷 Scan Crop Disease Without Login
-            </button>
-            <p className="mt-2 text-center text-xs text-slate-500 dark:text-slate-400">
-              No account needed — upload or photograph a leaf and get an
-              instant screening, online or on this device.
-            </p>
-          </div>
-        )}
 
             </div>
 
