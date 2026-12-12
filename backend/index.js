@@ -11,6 +11,11 @@ const {
   getGeminiConfig,
 } = require("./routes/diseaseVision");
 const cropData = require("./cropData");
+const {
+  normalizeCropLanguage,
+  localizeRecommendation,
+  localizeAdvice,
+} = require("./cropAiLocalization");
 const { createFertilizerGuide } = require("./fertilizerEngine");
 const { logDiseaseScan } = require("./services/heatmapService");
 require("dotenv").config();
@@ -1405,8 +1410,10 @@ function buildLocalCropRecommendation({
   season,
   waterAvailability,
   preferredCategory,
+  language = "en",
 }) {
   const selectedCategory = normalizeCropText(preferredCategory);
+  const langCode = normalizeCropLanguage(language);
 
   const candidates = cropData
     .filter((crop) => {
@@ -1439,52 +1446,9 @@ function buildLocalCropRecommendation({
 
   const recommendations = candidates.map((item, index) => {
     const crop = item.crop;
-    const w = item.weatherValues;
-
-    const weatherFit =
-      w.temperature !== null
-        ? `Current temperature: ${w.temperature}°C. ${
-            w.rainProbability !== null
-              ? `Rain probability today: ${w.rainProbability}%.`
-              : "Rain probability is not available."
-          }`
-        : "Current weather temperature is not available.";
-
-    return {
+    const enItem = {
+      ...item,
       rank: index + 1,
-      cropName: crop.name,
-      scientificName: crop.scientificName,
-      suitabilityScore: item.score,
-      waterRequirementClass: item.waterClass,
-      waterImpact: item.waterImpact,
-      scoreBreakdown: item.scoreBreakdown,
-      reason:
-        item.reasons.length > 0
-          ? item.reasons.slice(0, 5).join(" ")
-          : "This crop matches the available crop database information.",
-      soilFit: Array.isArray(crop.suitableSoil)
-        ? `Suitable soils: ${crop.suitableSoil.join(", ")}.`
-        : "Soil suitability information is not available.",
-      weatherFit,
-      waterFit:
-        crop.waterRequirement ||
-        "Water requirement information is not available.",
-      seasonFit: Array.isArray(crop.seasons)
-        ? `Suitable seasons: ${crop.seasons.join(", ")}.`
-        : "Season information is not available.",
-      duration:
-        crop.growthDuration || "Not specified",
-      irrigation:
-        crop.irrigation ||
-        "Follow crop-specific irrigation requirements.",
-      mainRisks: [
-        ...(Array.isArray(crop.majorDiseases)
-          ? crop.majorDiseases.slice(0, 3)
-          : []),
-        ...(Array.isArray(crop.majorPests)
-          ? crop.majorPests.slice(0, 2)
-          : []),
-      ],
       nextSteps: [
         item.waterClass === "high" &&
         waterAvailability &&
@@ -1499,6 +1463,7 @@ function buildLocalCropRecommendation({
         "Follow locally recommended crop management practices.",
       ],
     };
+    return localizeRecommendation(enItem, crop, langCode);
   });
 
   const hasNPK =
@@ -1506,22 +1471,18 @@ function buildLocalCropRecommendation({
     soilP !== undefined && soilP !== null && soilP !== "" &&
     soilK !== undefined && soilK !== null && soilK !== "";
 
+  const advice = localizeAdvice(
+    {
+      hasNpk: hasNPK,
+      weatherAvailable: !!weather,
+      topCropName: recommendations.length > 0 ? recommendations[0].cropName : "",
+      hasRecommendations: recommendations.length > 0,
+    },
+    langCode
+  );
   return {
     recommendations,
-    overallAdvice:
-      recommendations.length > 0
-        ? `Based on the available farm, season, weather, water availability and crop-database information, ${recommendations[0].cropName} has the highest calculated suitability score among the evaluated crops.`
-        : "No crops were available for the selected category.",
-    scoringModel:
-      "Weighted crop suitability model with explicit water-stress handling.",
-    soilTestingAdvice: hasNPK
-      ? "NPK information was provided. Final crop selection should also consider soil type, crop history and local agricultural guidance."
-      : "Soil NPK values were not provided. Soil testing is recommended before making a final crop selection.",
-    weatherAdvice: weather
-      ? "Current weather information was available and was considered in the suitability calculation."
-      : "Weather information was unavailable. Check the local forecast before final planting decisions.",
-    importantNote:
-      "This is an agricultural decision-support recommendation based on the AYVAM AI crop database and supplied farm information. It should be combined with local agricultural guidance before final planting decisions.",
+    ...advice,
   };
 }
 
@@ -1581,6 +1542,7 @@ app.post(
         season,
         waterAvailability,
         preferredCategory,
+        language,
       });
 
       return res.json({
@@ -3673,6 +3635,7 @@ function buildLocalAssistantReply({
       weather: weatherContext,
       season: selectedFarm.season,
       waterAvailability: selectedFarm.waterAvailability,
+      language,
     });
     const options = recommendation.recommendations
       .slice(0, 3)

@@ -20,6 +20,7 @@ import {
   speakOfflineText,
   stopOfflineSpeaking,
 } from "./offlineSpeech";
+import { getCropAiUiStrings } from "./cropAiUiText";
 import CropCalendar from "./components/CropCalendar";
 import CropLibrary from "./components/CropLibrary";
 import CommunityForum from "./components/CommunityForum";
@@ -4002,20 +4003,7 @@ function App() {
     useState("Any");
 
   const getWaterAvailabilityGuidance = (value: WaterAvailability) => {
-    switch (value) {
-      case "Available":
-        return "Regular irrigation is available. The AI can consider moderate- and high-water crops when other conditions also fit.";
-      case "Limited":
-        return "Water is limited. The AI will give more weight to crops that can perform with lower or moderate water demand.";
-      case "Rainfed":
-        return "Rainfall is the main water source. The AI will prioritize crops that are more suitable for rainfed conditions.";
-      case "Assured irrigation":
-        return "A dependable irrigation source is available. The AI can consider crops with higher water requirements when other conditions fit.";
-      case "Unavailable":
-        return "Irrigation water is unavailable. The AI will strongly reduce suitability for high-water-demand crops and emphasize lower-water options.";
-      default:
-        return "";
-    }
+    return getCropAiUiStrings(language).waterGuidance[value] || "";
   };
   const [cropAIResult, setCropAIResult] = useState<any>(null);
   const [isCropAILoading, setIsCropAILoading] = useState(false);
@@ -6070,10 +6058,9 @@ useEffect(() => {
       farms.find((farm) => farm.id === cropAIFarmId) ||
       (farms.length === 1 ? farms[0] : null);
 
+    const cropAiStrings = getCropAiUiStrings(language);
     if (!selectedFarm) {
-      setCropAIError(
-        "Please add or select a farm first so AYVAM AI can recommend crops."
-      );
+      setCropAIError(cropAiStrings.errSelectFarm);
       return;
     }
 
@@ -6105,19 +6092,14 @@ useEffect(() => {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Unable to generate crop recommendations."
-        );
+        throw new Error(data.message || cropAiStrings.errUnable);
       }
 
       setCropAIResult(data);
     } catch (error) {
       console.error("Crop AI error:", error);
       setCropAIError(
-        formatBackendError(
-          error,
-          "I couldn't generate crop recommendations. Please make sure the AYVAM AI backend is running."
-        )
+        formatBackendError(error, cropAiStrings.errUnavailable)
       );
     } finally {
       setIsCropAILoading(false);
@@ -6136,6 +6118,17 @@ useEffect(() => {
   };
 
   const renderCropAI = () => {
+    const s = getCropAiUiStrings(language);
+    const waterLabel = (value: WaterAvailability) =>
+      value === "Available"
+        ? s.waterAvailable
+        : value === "Limited"
+          ? s.waterLimited
+          : value === "Rainfed"
+            ? s.waterRainfed
+            : value === "Assured irrigation"
+              ? s.waterAssured
+              : s.waterUnavailable;
     const selectedFarm =
       farms.find((farm) => farm.id === cropAIFarmId) ||
       (farms.length === 1 ? farms[0] : null);
@@ -6148,29 +6141,23 @@ useEffect(() => {
       <section className="content-section">
         <div className="page-header">
           <div>
-            <p className="section-kicker">AYVAM AI</p>
-            <h1>🌱 Crop AI</h1>
-            <p>
-              Get AI-powered crop recommendations using your farm, soil,
-              season, water availability, and local weather context.
-            </p>
+            <p className="section-kicker">{s.kicker}</p>
+            <h1>{s.title}</h1>
+            <p>{s.subtitle}</p>
           </div>
         </div>
 
         {farms.length === 0 ? (
           <div className="overview-card" style={{ padding: "28px" }}>
             <div className="coming-soon-icon">🌾</div>
-            <h2>Add a farm first</h2>
-            <p style={{ marginTop: "10px" }}>
-              Add your farm in My Farms before requesting a personalized
-              crop recommendation.
-            </p>
+            <h2>{s.addFarmFirstTitle}</h2>
+            <p style={{ marginTop: "10px" }}>{s.addFarmFirstText}</p>
             <button
               className="primary-button"
               style={{ marginTop: "18px" }}
               onClick={() => setActivePage("My Farms")}
             >
-              ➕ Add Farm
+              {s.addFarmButton}
             </button>
           </div>
         ) : (
@@ -6189,12 +6176,9 @@ useEffect(() => {
                 }}
               >
                 <div>
-                  <p className="section-kicker">Farm Analysis</p>
-                  <h2>Tell AYVAM AI about your conditions</h2>
-                  <p style={{ marginTop: "8px" }}>
-                    Your selected farm details will be analyzed together with
-                    the soil, season, water and weather context.
-                  </p>
+                  <p className="section-kicker">{s.farmAnalysisKicker}</p>
+                  <h2>{s.conditionsTitle}</h2>
+                  <p style={{ marginTop: "8px" }}>{s.conditionsText}</p>
                 </div>
 
                 {selectedFarm && (
@@ -6208,7 +6192,7 @@ useEffect(() => {
                   >
                     <strong>🌾 {selectedFarm.name}</strong>
                     <div style={{ marginTop: "4px", fontSize: "14px" }}>
-                      {selectedFarm.location || "Location not set"}
+                      {selectedFarm.location || s.locationNotSet}
                     </div>
                   </div>
                 )}
@@ -6224,7 +6208,7 @@ useEffect(() => {
                 }}
               >
                 <label>
-                  <strong>Farm</strong>
+                  <strong>{s.farmLabel}</strong>
                   <select
                     value={cropAIFarmId ?? ""}
                     onChange={(event) => {
@@ -6256,17 +6240,17 @@ useEffect(() => {
                       borderRadius: "12px",
                     }}
                   >
-                    <option value="">Select a farm</option>
+                    <option value="">{s.selectFarm}</option>
                     {farms.map((farm) => (
                       <option key={farm.id} value={farm.id}>
-                        {farm.name} — {farm.crop || "Crop not set"}
+                        {farm.name} — {farm.crop || s.cropNotSet}
                       </option>
                     ))}
                   </select>
                 </label>
 
                 <label>
-                  <strong>Season</strong>
+                  <strong>{s.seasonLabel}</strong>
                   <select
                     value={cropAISeason}
                     onChange={(event) => setCropAISeason(event.target.value)}
@@ -6280,12 +6264,12 @@ useEffect(() => {
                     <option value="Kharif">Kharif</option>
                     <option value="Rabi">Rabi</option>
                     <option value="Zaid">Zaid</option>
-                    <option value="Any">Any / Not sure</option>
+                    <option value="Any">{s.anyNotSure}</option>
                   </select>
                 </label>
 
                 <label>
-                  <strong>Water Availability</strong>
+                  <strong>{s.waterLabel}</strong>
                   <select
                     value={cropAIWaterAvailability}
                     onChange={(event) =>
@@ -6300,13 +6284,13 @@ useEffect(() => {
                       borderRadius: "12px",
                     }}
                   >
-                    <option value="Available">Available</option>
-                    <option value="Limited">Limited</option>
-                    <option value="Rainfed">Rainfed</option>
+                    <option value="Available">{s.waterAvailable}</option>
+                    <option value="Limited">{s.waterLimited}</option>
+                    <option value="Rainfed">{s.waterRainfed}</option>
                     <option value="Assured irrigation">
-                      Assured irrigation
+                      {s.waterAssured}
                     </option>
-                    <option value="Unavailable">Unavailable</option>
+                    <option value="Unavailable">{s.waterUnavailable}</option>
                   </select>
                   <p
                     style={{
@@ -6321,7 +6305,7 @@ useEffect(() => {
                 </label>
 
                 <label>
-                  <strong>Preferred Crop Category</strong>
+                  <strong>{s.categoryLabel}</strong>
                   <select
                     value={cropAIPreferredCategory}
                     onChange={(event) =>
@@ -6334,15 +6318,15 @@ useEffect(() => {
                       borderRadius: "12px",
                     }}
                   >
-                    <option value="Any">Any</option>
-                    <option value="Cereal">Cereal</option>
-                    <option value="Pulse">Pulse</option>
-                    <option value="Oilseed">Oilseed</option>
-                    <option value="Vegetable">Vegetable</option>
-                    <option value="Fruit">Fruit</option>
-                    <option value="Cash Crop">Cash Crop</option>
-                    <option value="Spice">Spice</option>
-                    <option value="Fiber">Fiber</option>
+                    <option value="Any">{s.any}</option>
+                    <option value="Cereal">{s.cereal}</option>
+                    <option value="Pulse">{s.pulse}</option>
+                    <option value="Oilseed">{s.oilseed}</option>
+                    <option value="Vegetable">{s.vegetable}</option>
+                    <option value="Fruit">{s.fruit}</option>
+                    <option value="Cash Crop">{s.cashCrop}</option>
+                    <option value="Spice">{s.spice}</option>
+                    <option value="Fiber">{s.fiber}</option>
                   </select>
                 </label>
               </div>
@@ -6356,21 +6340,16 @@ useEffect(() => {
                   border: "1px solid rgba(34, 197, 94, 0.14)",
                 }}
               >
-                <strong>💧 Water condition selected:</strong>{" "}
-                {cropAIWaterAvailability}
+                <strong>{s.waterConditionSelected}</strong>{" "}
+                {waterLabel(cropAIWaterAvailability)}
                 <div style={{ marginTop: "6px", fontSize: "13px", opacity: 0.8 }}>
-                  Crop suitability is calculated using this water condition together
-                  with region, season, temperature, weather, soil, irrigation and
-                  preferred category.
+                  {s.waterConditionText}
                 </div>
               </div>
 
               <div style={{ marginTop: "22px" }}>
-                <p className="section-kicker">Optional Soil Test</p>
-                <p style={{ marginTop: "4px" }}>
-                  Enter recent soil N/P/K values if available. Leave blank if
-                  you do not have a soil test.
-                </p>
+                <p className="section-kicker">{s.optionalSoilTest}</p>
+                <p style={{ marginTop: "4px" }}>{s.soilTestHint}</p>
 
                 <div
                   style={{
@@ -6382,9 +6361,9 @@ useEffect(() => {
                   }}
                 >
                   {[
-                    ["Nitrogen (N)", cropAISoilN, setCropAISoilN, "e.g. 80"],
-                    ["Phosphorus (P)", cropAISoilP, setCropAISoilP, "e.g. 40"],
-                    ["Potassium (K)", cropAISoilK, setCropAISoilK, "e.g. 50"],
+                    [s.nitrogen, cropAISoilN, setCropAISoilN, "e.g. 80"],
+                    [s.phosphorus, cropAISoilP, setCropAISoilP, "e.g. 40"],
+                    [s.potassium, cropAISoilK, setCropAISoilK, "e.g. 50"],
                   ].map(([label, value, setter, placeholder]) => (
                     <label key={String(label)}>
                       <strong>{String(label)}</strong>
@@ -6419,11 +6398,11 @@ useEffect(() => {
                     border: "1px solid rgba(59, 130, 246, 0.14)",
                   }}
                 >
-                  <strong>📍 Farm context:</strong>{" "}
-                  {selectedFarm.location || "Location not set"} ·{" "}
-                  {selectedFarm.area || 0} acres ·{" "}
-                  {selectedFarm.crop || "Current crop not set"} ·{" "}
-                  {selectedFarm.irrigation || "Irrigation not set"}
+                  <strong>{s.farmContext}</strong>{" "}
+                  {selectedFarm.location || s.locationNotSet} ·{" "}
+                  {selectedFarm.area || 0} {s.acres} ·{" "}
+                  {selectedFarm.crop || s.currentCropNotSet} ·{" "}
+                  {selectedFarm.irrigation || s.irrigationNotSet}
                   {selectedFarm.latitude !== null &&
                     selectedFarm.latitude !== undefined &&
                     selectedFarm.longitude !== null &&
@@ -6464,13 +6443,13 @@ useEffect(() => {
                   disabled={isCropAILoading}
                 >
                   {isCropAILoading
-                    ? "🤖 Analyzing Farm..."
-                    : "🌱 Get AI Crop Recommendations"}
+                    ? s.analyzing
+                    : s.getRecommendations}
                 </button>
 
                 {cropAIResult && (
                   <button className="text-button" onClick={resetCropAI}>
-                    Reset
+                    {s.reset}
                   </button>
                 )}
               </div>
@@ -6482,8 +6461,8 @@ useEffect(() => {
                   className="overview-card"
                   style={{ padding: "24px", marginBottom: "20px" }}
                 >
-                  <p className="section-kicker">AI Analysis</p>
-                  <h2>🌱 Recommended Crops</h2>
+                  <p className="section-kicker">{s.aiAnalysis}</p>
+                  <h2>{s.recommendedCrops}</h2>
 
                   {cropAIResult.overallAdvice && (
                     <div
@@ -6500,7 +6479,7 @@ useEffect(() => {
 
                   {cropAIResult.weatherAdvice && (
                     <p style={{ marginTop: "14px" }}>
-                      <strong>🌦️ Weather:</strong>{" "}
+                      <strong>{s.weatherLabel}</strong>{" "}
                       {cropAIResult.weatherAdvice}
                     </p>
                   )}
@@ -6508,8 +6487,7 @@ useEffect(() => {
 
                 {recommendations.length === 0 ? (
                   <div className="overview-card" style={{ padding: "24px" }}>
-                    No crop recommendations were returned. Please try again
-                    with different farm conditions.
+                    {s.noRecommendations}
                   </div>
                 ) : (
                   <div
@@ -6548,10 +6526,10 @@ useEffect(() => {
                           >
                             <div>
                               <p className="section-kicker">
-                                Rank #{item.rank || index + 1}
+                                {s.rank} #{item.rank || index + 1}
                               </p>
                               <h2 style={{ marginTop: "4px" }}>
-                                🌾 {item.cropName || "Crop"}
+                                🌾 {item.cropName || s.cropFallback}
                               </h2>
                               {item.scientificName && (
                                 <p style={{ fontStyle: "italic" }}>
@@ -6596,34 +6574,34 @@ useEffect(() => {
                           </div>
 
                           <p style={{ marginTop: "16px" }}>
-                            <strong>Why it fits:</strong>{" "}
-                            {item.reason || "No reason provided."}
+                            <strong>{s.whyItFits}</strong>{" "}
+                            {item.reason || s.noReason}
                           </p>
 
                           <div style={{ marginTop: "16px" }}>
                             <p>
-                              <strong>🪨 Soil:</strong>{" "}
-                              {item.soilFit || "Not provided"}
+                              <strong>{s.soilLabel}</strong>{" "}
+                              {item.soilFit || s.notProvided}
                             </p>
                             <p>
-                              <strong>🌦️ Weather:</strong>{" "}
-                              {item.weatherFit || "Not provided"}
+                              <strong>{s.weatherLabel}</strong>{" "}
+                              {item.weatherFit || s.notProvided}
                             </p>
                             <p>
-                              <strong>💧 Water:</strong>{" "}
-                              {item.waterFit || "Not provided"}
+                              <strong>{s.waterFitLabel}</strong>{" "}
+                              {item.waterFit || s.notProvided}
                             </p>
                             <p>
-                              <strong>📅 Season:</strong>{" "}
-                              {item.seasonFit || "Not provided"}
+                              <strong>{s.seasonFitLabel}</strong>{" "}
+                              {item.seasonFit || s.notProvided}
                             </p>
                             <p>
-                              <strong>⏱️ Duration:</strong>{" "}
-                              {item.duration || "Not provided"}
+                              <strong>{s.durationLabel}</strong>{" "}
+                              {item.duration || s.notProvided}
                             </p>
                             <p>
-                              <strong>🚿 Irrigation:</strong>{" "}
-                              {item.irrigation || "Not provided"}
+                              <strong>{s.irrigationLabel}</strong>{" "}
+                              {item.irrigation || s.notProvided}
                             </p>
                           </div>
 
@@ -6636,7 +6614,7 @@ useEffect(() => {
                                 background: "rgba(245, 158, 11, 0.08)",
                               }}
                             >
-                              <strong>⚠️ Main Risks</strong>
+                              <strong>{s.mainRisks}</strong>
                               <ul style={{ marginTop: "8px" }}>
                                 {risks.map((risk: any, riskIndex: number) => (
                                   <li key={riskIndex}>
@@ -6660,7 +6638,7 @@ useEffect(() => {
                                 background: "rgba(59, 130, 246, 0.07)",
                               }}
                             >
-                              <strong>✅ Next Steps</strong>
+                              <strong>{s.nextSteps}</strong>
                               <ol style={{ marginTop: "8px" }}>
                                 {nextSteps.map(
                                   (step: any, stepIndex: number) => (
@@ -6681,22 +6659,22 @@ useEffect(() => {
                             type="button"
                             onClick={() =>
                               void prepareRecommendedFertilizerOrder(
-                                String(item.cropName || ""),
+                                String(item.cropNameEn || item.cropName || ""),
                                 selectedFarm
                               )
                             }
                             disabled={
                               !selectedFarm ||
-                              preparingStoreRecommendation === item.cropName
+                              preparingStoreRecommendation === item.cropNameEn
                             }
                             className="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {preparingStoreRecommendation === item.cropName
-                              ? "Preparing crop-specific dosage…"
-                              : "🛒 Order Recommended Fertilizer"}
+                            {preparingStoreRecommendation === item.cropNameEn
+                              ? s.preparing
+                              : s.orderFertilizer}
                           </button>
                           <p className="mt-2 text-xs opacity-70">
-                            Generates a crop-specific fertilizer guide first, then pre-fills matching products and exact dose notes for review.
+                            {s.orderHint}
                           </p>
                         </div>
                       );
@@ -6717,8 +6695,8 @@ useEffect(() => {
                   >
                     {cropAIResult.soilTestingAdvice && (
                       <div className="overview-card" style={{ padding: "24px" }}>
-                        <p className="section-kicker">Soil Guidance</p>
-                        <h2>🧪 Soil Testing</h2>
+                        <p className="section-kicker">{s.soilGuidanceKicker}</p>
+                        <h2>{s.soilTestingTitle}</h2>
                         <p style={{ marginTop: "10px" }}>
                           {cropAIResult.soilTestingAdvice}
                         </p>
@@ -6727,8 +6705,8 @@ useEffect(() => {
 
                     {cropAIResult.importantNote && (
                       <div className="overview-card" style={{ padding: "24px" }}>
-                        <p className="section-kicker">Important</p>
-                        <h2>ℹ️ Important Note</h2>
+                        <p className="section-kicker">{s.importantKicker}</p>
+                        <h2>{s.importantNoteTitle}</h2>
                         <p style={{ marginTop: "10px" }}>
                           {cropAIResult.importantNote}
                         </p>
@@ -6745,10 +6723,7 @@ useEffect(() => {
                     lineHeight: 1.6,
                   }}
                 >
-                  🤖 AYVAM AI provides decision-support recommendations.
-                  Confirm crop suitability with current field conditions,
-                  soil testing where available, local weather, water
-                  availability, and qualified agricultural guidance.
+                  {s.disclaimer}
                 </p>
               </>
             )}
