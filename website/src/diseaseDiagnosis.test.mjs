@@ -8,7 +8,10 @@ import {
   resolveDiseaseClassNames,
   shouldPromptVoiceDiagnosis,
 } from "./diseaseDiagnosis.ts";
-import { localizeDiseaseResult } from "./diseaseLocalization.ts";
+import {
+  getCameraGuideLabels,
+  localizeDiseaseResult,
+} from "./diseaseLocalization.ts";
 
 test("regional symptom parser recognizes Telugu, Hindi, and Tamil keywords", () => {
   const telugu = parseCropSymptoms(
@@ -93,4 +96,25 @@ test("disease result fallback localizes severity and offline guidance", () => {
   assert.match(result.summary, /ప్రాథమిక స్క్రీనింగ్/);
   assert.deepEqual(result.symptoms, ["ఆకులు పసుపు రంగులోకి మారడం"]);
   assert.ok(result.recommendedActions.every((item) => !item.includes("English")));
+});
+
+test("guided leaf camera framing tips are localized for English, Telugu, Hindi, and Tamil", () => {
+  const en = getCameraGuideLabels("en");
+  assert.deepEqual(en.tips, [
+    "Center one affected leaf",
+    "Keep 15–20 cm away",
+    "Ensure clear daylight, avoid harsh shadows",
+  ]);
+
+  for (const code of ["te", "hi", "ta"]) {
+    const localized = getCameraGuideLabels(code);
+    assert.equal(localized.tips.length, 3);
+    assert.ok(localized.tips.every((tip) => tip.trim().length > 0));
+    assert.notDeepEqual(localized.tips, en.tips);
+    assert.ok(localized.openCamera.trim().length > 0);
+    assert.ok(localized.capture.trim().length > 0);
+  }
+
+  assert.deepEqual(getCameraGuideLabels("te-IN").tips, getCameraGuideLabels("te").tips);
+  assert.deepEqual(getCameraGuideLabels("unsupported").tips, en.tips);
 });

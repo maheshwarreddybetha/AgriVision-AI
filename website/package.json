@@ -8,7 +8,7 @@
     "build": "node scripts/copy-tflite-wasm.mjs && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/diseaseDiagnosis.test.mjs src/storeUtils.test.mjs src/offlineAssistant.test.mjs src/fertilizerCalculator.test.mjs src/services/soilOcrService.test.mjs src/components/Auth/authValidation.test.mjs"
+    "test": "node --experimental-strip-types --test src/diseaseDiagnosis.test.mjs src/storeUtils.test.mjs src/offlineAssistant.test.mjs src/fertilizerCalculator.test.mjs src/cropCalendar.test.mjs src/cropLibrary.test.mjs src/services/soilOcrService.test.mjs src/components/Auth/authValidation.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

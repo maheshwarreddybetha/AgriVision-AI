@@ -8,6 +8,7 @@ import { useAuth } from "./components/Auth/authContext";
 import type { AuthFarmer } from "./components/Auth/authStorage";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
+import GuidedLeafCameraModal from "./components/GuidedLeafCameraModal";
 import SoilScanner from "./components/SoilScanner";
 import {
   generateOfflineAssistantResponse,
@@ -19,6 +20,8 @@ import {
   speakOfflineText,
   stopOfflineSpeaking,
 } from "./offlineSpeech";
+import CropCalendar from "./components/CropCalendar";
+import CropLibrary from "./components/CropLibrary";
 import FertilizerStore from "./components/FertilizerStore";
 import SchemesDirectory from "./components/SchemesDirectory";
 import {
@@ -27,6 +30,7 @@ import {
   type StoreRecommendationItem,
 } from "./storeUtils";
 import {
+  getCameraGuideLabels,
   getDiseaseLabels,
   localizeDiseaseResult,
 } from "./diseaseLocalization";
@@ -288,6 +292,9 @@ const translations: Record<Language, Record<string, string>> = {
     sidebarCompanion: "Your intelligent farming companion",
     askAI: "Ask AI",
     smartFarmingFuture: "Smart farming for a better future",
+    cropCalendar: "Crop Calendar",
+    cropLibrary: "Pests & Diseases Library",
+
   },
   as: {
     dashboard: "ড্যাশব’ৰ্ড",
@@ -1063,6 +1070,9 @@ const translations: Record<Language, Record<string, string>> = {
     viewAll: "सभी देखें",
     activeFarms: "सक्रिय खेत",
     farmsRegistered: "खेत पंजीकृत",
+    cropCalendar: "फसल कैलेंडर",
+    cropLibrary: "कीट और रोग पुस्तकालय",
+
     addFirstFarm: "पहला खेत जोड़ें",
     totalArea: "कुल क्षेत्रफल",
     combinedArea: "कुल खेत क्षेत्रफल",
@@ -3137,6 +3147,9 @@ const translations: Record<Language, Record<string, string>> = {
     goodEvening: "மாலை வணக்கம் விவசாயி!",
 
     goodNight: "இரவு வணக்கம் விவசாயி!",
+    cropCalendar: "பயிர் நாட்காட்டி",
+    cropLibrary: "பூச்சிகள் & நோய்கள் நூலகம்",
+
     farmLocation: "பண்ணை இருப்பிடம்",
     addLocation: "இருப்பிடத்தைச் சேர்க்கவும்",
     aiFarming: "AI சார்ந்த விவசாயம்",
@@ -3286,6 +3299,9 @@ const translations: Record<Language, Record<string, string>> = {
     goodEvening: "శుభ సాయంత్రం రైతన్న!",
 
     goodNight: "శుభ రాత్రి రైతన్న!",
+    cropCalendar: "పంట క్యాలెండర్",
+    cropLibrary: "చీడపీడలు & వ్యాధుల గ్రంథాలయం",
+
     farmLocation: "పొలం స్థానం",
     addLocation: "స్థానం జోడించండి",
     aiFarming: "AI ఆధారిత వ్యవసాయం",
@@ -3941,7 +3957,9 @@ function App() {
     useState("");
 
   const [isVoiceDiagnosisOpen, setIsVoiceDiagnosisOpen] = useState(false);
+  const [isDiseaseCameraOpen, setIsDiseaseCameraOpen] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState("");
+  const diseaseFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Crop AI state
   const [cropAIFarmId, setCropAIFarmId] =
@@ -4282,6 +4300,16 @@ function App() {
       name: "Crop AI",
       label: t.cropAI,
       icon: "🌱",
+    },
+    {
+      name: "Crop Calendar",
+      label: t.cropCalendar || "Crop Calendar",
+      icon: "🗓️",
+    },
+    {
+      name: "Pests & Diseases Library",
+      label: t.cropLibrary || "Pests & Diseases Library",
+      icon: "🐛",
     },
     {
       name: "Disease Detection",
@@ -5470,13 +5498,7 @@ useEffect(() => {
     </section>
   );
 
-  const handleDiseaseImageChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-
-    if (!file) return;
-
+  const selectDiseaseImageFile = (file: File) => {
     if (!file.type.startsWith("image/")) {
       setDiseaseError("Please select a valid image file.");
       return;
@@ -5494,6 +5516,16 @@ useEffect(() => {
 
     const previewUrl = URL.createObjectURL(file);
     setDiseaseImagePreview(previewUrl);
+  };
+
+  const handleDiseaseImageChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    selectDiseaseImageFile(file);
   };
 
   const applyVoiceSymptoms = (transcript: string) => {
@@ -7409,6 +7441,7 @@ useEffect(() => {
       /\b(rice|paddy|cotton|chilli|chili)\b/i.test(selectedCrop);
 
     const diseaseLabels = getDiseaseLabels(language);
+    const cameraGuideLabels = getCameraGuideLabels(language);
     const result = diseaseResult && typeof diseaseResult === "object"
       ? localizeDiseaseResult(diseaseResult, language)
       : {};
@@ -7659,13 +7692,22 @@ useEffect(() => {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setIsVoiceDiagnosisOpen(true)}
-              className="mb-4 inline-flex items-center gap-2 rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-200 dark:hover:bg-emerald-950/50"
-            >
-              🎙️ Describe symptoms by voice
-            </button>
+            <div className="mb-4 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsDiseaseCameraOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                📷 {cameraGuideLabels.openCamera}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsVoiceDiagnosisOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-200 dark:hover:bg-emerald-950/50"
+              >
+                🎙️ Describe symptoms by voice
+              </button>
+            </div>
 
             {!diseaseImagePreview ? (
               <label
@@ -7737,6 +7779,21 @@ useEffect(() => {
                     flexWrap: "wrap",
                   }}
                 >
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setIsDiseaseCameraOpen(true)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      padding: "10px 14px",
+                    }}
+                  >
+                    📷 {cameraGuideLabels.openCamera}
+                  </button>
+
                   <label
                     htmlFor="disease-image-upload"
                     className="secondary-button"
@@ -7765,6 +7822,7 @@ useEffect(() => {
             )}
 
             <input
+              ref={diseaseFileInputRef}
               id="disease-image-upload"
               type="file"
               accept="image/*"
@@ -10448,6 +10506,34 @@ const renderWeatherPage = () => {
             "Fertilizer Guide" &&
             renderFertilizerGuide()}
 
+          {activePage === "Crop Calendar" && (
+            <CropCalendar
+              key={authFarmer?.id || "guest"}
+              farms={farms}
+              language={language}
+              onSowingDateChange={(farmId, cropFromCalendar, sowingDate) =>
+                setFarms((currentFarms) =>
+                  currentFarms.map((farm) =>
+                    farm.id === farmId
+                      ? {
+                          ...farm,
+                          crop: cropFromCalendar,
+                          plantingDate: sowingDate,
+                        }
+                      : farm
+                  )
+                )
+              }
+            />
+          )}
+
+          {activePage === "Pests & Diseases Library" && (
+            <CropLibrary
+              key={authFarmer?.id || "guest"}
+              language={language}
+            />
+          )}
+
           {activePage === "Government Schemes" && (
             <SchemesDirectory
               key={authFarmer?.id || "guest"}
@@ -11141,6 +11227,14 @@ const renderWeatherPage = () => {
           </div>
         </div>
       )}
+      <GuidedLeafCameraModal
+        open={isDiseaseCameraOpen}
+        darkMode={darkMode}
+        language={language}
+        onClose={() => setIsDiseaseCameraOpen(false)}
+        onCapture={selectDiseaseImageFile}
+        onFallbackUpload={() => diseaseFileInputRef.current?.click()}
+      />
       <VoiceDiagnosisModal
         key={language}
         open={isVoiceDiagnosisOpen}

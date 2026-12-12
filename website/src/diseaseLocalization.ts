@@ -381,6 +381,127 @@ const offlineGuidance: Partial<
   },
 };
 
+export type GuidedCameraLanguage = "en" | "te" | "hi" | "ta";
+
+export type CameraGuideLabels = {
+  openCamera: string;
+  modalTitle: string;
+  modalSubtitle: string;
+  tips: readonly [string, string, string];
+  capture: string;
+  retake: string;
+  usePhoto: string;
+  switchCamera: string;
+  close: string;
+  uploadInstead: string;
+  startingCamera: string;
+  cameraUnavailable: string;
+  lightingChecking: string;
+  lightingGood: string;
+  lightingDark: string;
+  lightingGlare: string;
+};
+
+const cameraGuideLabels: Record<GuidedCameraLanguage, CameraGuideLabels> = {
+  en: {
+    openCamera: "Take leaf photo (guided)",
+    modalTitle: "Guided leaf camera",
+    modalSubtitle: "Align one affected leaf inside the frame before capturing.",
+    tips: [
+      "Center one affected leaf",
+      "Keep 15–20 cm away",
+      "Ensure clear daylight, avoid harsh shadows",
+    ],
+    capture: "Capture leaf",
+    retake: "Retake",
+    usePhoto: "Use this photo",
+    switchCamera: "Switch camera",
+    close: "Close",
+    uploadInstead: "Upload photo instead",
+    startingCamera: "Starting camera...",
+    cameraUnavailable:
+      "Camera access is unavailable or blocked. Allow camera permission or upload an image from your device.",
+    lightingChecking: "Checking light...",
+    lightingGood: "Clear daylight",
+    lightingDark: "Too dark — move to brighter daylight",
+    lightingGlare: "Strong glare — avoid harsh shadows or direct sun",
+  },
+  te: {
+    openCamera: "ఆకు ఫోటో తీయండి (గైడెడ్)",
+    modalTitle: "గైడెడ్ ఆకు కెమెరా",
+    modalSubtitle: "ఫోటో తీసే ముందు వ్యాధి సోకిన ఒక ఆకును ఫ్రేమ్‌లో ఉంచండి.",
+    tips: [
+      "వ్యాధి సోకిన ఒక ఆకును మధ్యలో ఉంచండి",
+      "15–20 సెం.మీ. దూరంలో ఉంచండి",
+      "స్పష్టమైన పగటి వెలుతురు ఉంచండి, కఠినమైన నీడలను నివారించండి",
+    ],
+    capture: "ఫోటో తీయండి",
+    retake: "మళ్ళీ తీయండి",
+    usePhoto: "ఈ ఫోటో ఉపయోగించండి",
+    switchCamera: "కెమెరా మార్చండి",
+    close: "మూసివేయండి",
+    uploadInstead: "బదులుగా ఫోటో అప్‌లోడ్ చేయండి",
+    startingCamera: "కెమెరా ప్రారంభమవుతోంది...",
+    cameraUnavailable:
+      "కెమెరా అందుబాటులో లేదు లేదా నిరోధించబడింది. కెమెరా అనుమతి ఇవ్వండి లేదా పరికరం నుండి చిత్రాన్ని అప్‌లోడ్ చేయండి.",
+    lightingChecking: "వెలుతురు పరిశీలిస్తోంది...",
+    lightingGood: "స్పష్టమైన పగటి వెలుతురు",
+    lightingDark: "చీకటిగా ఉంది — ప్రకాశవంతమైన పగటి వెలుతురులో ఉంచండి",
+    lightingGlare: "అధిక వెలుతురు — కఠినమైన నీడలు లేదా ఎండ పడకుండా చూడండి",
+  },
+  hi: {
+    openCamera: "पत्ती की फोटो लें (गाइडेड)",
+    modalTitle: "गाइडेड पत्ती कैमरा",
+    modalSubtitle: "फोटो लेने से पहले प्रभावित एक पत्ती को फ्रेम के बीच में रखें।",
+    tips: [
+      "प्रभावित एक पत्ती को बीच में रखें",
+      "15–20 सेमी दूर रखें",
+      "साफ़ दिन की रोशनी रखें, तेज़ परछाई से बचें",
+    ],
+    capture: "फोटो लें",
+    retake: "दोबारा लें",
+    usePhoto: "यह फोटो उपयोग करें",
+    switchCamera: "कैमरा बदलें",
+    close: "बंद करें",
+    uploadInstead: "इसके बजाय फोटो अपलोड करें",
+    startingCamera: "कैमरा शुरू हो रहा है...",
+    cameraUnavailable:
+      "कैमरा उपलब्ध नहीं है या अवरुद्ध है। कैमरा अनुमति दें या अपने डिवाइस से तस्वीर अपलोड करें।",
+    lightingChecking: "रोशनी की जाँच हो रही है...",
+    lightingGood: "साफ़ दिन की रोशनी",
+    lightingDark: "बहुत अंधेरा — साफ़ दिन की रोशनी में ले जाएँ",
+    lightingGlare: "तेज़ चमक — कड़ी परछाई या सीधी धूप से बचें",
+  },
+  ta: {
+    openCamera: "இலைப் படம் எடு (வழிகாட்டி)",
+    modalTitle: "வழிகாட்டும் இலை கேமரா",
+    modalSubtitle: "படம் எடுக்கும் முன் பாதிக்கப்பட்ட ஒரு இலையை சட்டத்திற்குள் வைக்கவும்.",
+    tips: [
+      "பாதிக்கப்பட்ட ஒரு இலையை மையத்தில் வைக்கவும்",
+      "15–20 செ.மீ. தூரத்தில் வைக்கவும்",
+      "தெளிவான பகல் வெளிச்சத்தில், கடுமையான நிழலின்றி எடுக்கவும்",
+    ],
+    capture: "படம் எடு",
+    retake: "மீண்டும் எடு",
+    usePhoto: "இந்தப் படத்தைப் பயன்படுத்து",
+    switchCamera: "கேமராவை மாற்று",
+    close: "மூடு",
+    uploadInstead: "பதிலாக படத்தைப் பதிவேற்று",
+    startingCamera: "கேமரா தொடங்குகிறது...",
+    cameraUnavailable:
+      "கேமரா அணுகல் இல்லை அல்லது தடுக்கப்பட்டுள்ளது. கேமரா அனுமதி வழங்கவும் அல்லது சாதனத்திலிருந்து படத்தைப் பதிவேற்றவும்.",
+    lightingChecking: "வெளிச்சம் சரிபார்க்கப்படுகிறது...",
+    lightingGood: "தெளிவான பகல் வெளிச்சம்",
+    lightingDark: "மிக இருட்டாக உள்ளது — தெளிவான பகல் வெளிச்சத்திற்குச் செல்லவும்",
+    lightingGlare: "அதிக ஒளி — கடுமையான நிழல் அல்லது நேரடி வெயிலைத் தவிர்க்கவும்",
+  },
+};
+
+export function getCameraGuideLabels(language: string): CameraGuideLabels {
+  const normalized = language.toLowerCase().split("-")[0] as GuidedCameraLanguage;
+  return cameraGuideLabels[normalized] || cameraGuideLabels.en;
+}
+
 export function localizeDiseaseResult<T extends Record<string, unknown>>(
   result: T,
   language: string,
