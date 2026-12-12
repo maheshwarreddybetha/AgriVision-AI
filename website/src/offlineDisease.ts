@@ -7,9 +7,14 @@ import {
 import { apiFetch, buildApiUrl } from "./api";
 import {
   inspectImageLighting,
+  parseCropSymptoms,
   resolveDiseaseClassNames,
   type SupportedCrop,
 } from "./diseaseDiagnosis";
+import {
+  analyzeLeafPixels,
+  diagnoseFromLeafMetrics,
+} from "./diseaseHeuristic";
 
 export type OfflineDiseaseResult = {
   crop: SupportedCrop;
@@ -18,6 +23,11 @@ export type OfflineDiseaseResult = {
   confidence: number;
   probabilities: Record<string, number>;
   model: string;
+  diagnosisSource: "litert" | "heuristic";
+  /** Exact reason a fallback engine was used (empty for direct LiteRT hits). */
+  fallbackReason?: string;
+  /** Human-readable reasons when the heuristic analyzer produced the result. */
+  heuristicReasons?: string[];
   lightingPoor: boolean;
 };
 
@@ -42,8 +52,18 @@ type ModelManifest = {
   }>;
 };
 
-const MODEL_BASE = "/models/";
-const WASM_BASE = "/litert-wasm/";
+/**
+ * Resolve bundled assets relative to the app origin (not a hard-coded "/")
+ * so the same build works on Vite (`localhost:5173`) and inside Capacitor
+ * Android (`https://localhost`), including non-root deployments.
+ */
+function resolveAssetBase(pathname: string): string {
+  const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
+  return `${base}${pathname.replace(/^\//, "")}`;
+}
+
+const MODEL_BASE = resolveAssetBase("/models/");
+const WASM_BASE = resolveAssetBase("/litert-wasm/");
 const LOG_QUEUE_KEY = "ayvam-offline-diagnosis-queue";
 const MAX_QUEUED_LOGS = 100;
 const loadedModels = new Map<string, Promise<CompiledModel>>();
@@ -55,25 +75,56 @@ function isSupportedCrop(crop: string): crop is SupportedCrop {
   return crop === "rice" || crop === "cotton" || crop === "chilli";
 }
 
+/** Turn any unknown thrown value into a short, actionable reason string. */
+export function describeLiteRtError(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : String(error ?? "");
+  if (/manifest|models are not installed/i.test(raw)) {
+    return `missing LiteRT model manifest at ${MODEL_BASE}manifest.json (${raw})`;
+  }
+  if (/wasm|loadLiteRt|ModuleFactory/i.test(raw)) {
+    return `LiteRT WASM runtime failed to load from ${WASM_BASE} (${raw})`;
+  }
+  if (/labels|class/i.test(raw)) {
+    return `LiteRT class labels unavailable (${raw})`;
+  }
+  if (/fetch|network|404|failed to load/i.test(raw)) {
+    return `LiteRT model asset could not be downloaded (${raw})`;
+  }
+  return raw || "LiteRT inference failed";
+}
+
 async function prepareRuntime() {
   runtimePromise ??= (async () => {
     await loadLiteRt(WASM_BASE);
   })();
+  // Never cache a rejected runtime: a transient WASM/network failure must
+  // not poison every later scan in the same session.
+  runtimePromise.catch(() => {
+    runtimePromise = undefined;
+  });
   await runtimePromise;
 }
 
-async function getManifest() {
+async function getManifest(): Promise<ModelManifest> {
   manifestPromise ??= fetch(`${MODEL_BASE}manifest.json`, {
     cache: "force-cache",
   }).then(async (response) => {
     if (!response.ok) {
-      throw new Error("On-device crop models are not installed.");
+      throw new Error(
+        `On-device crop model manifest not found (HTTP ${response.status} at ${MODEL_BASE}manifest.json).`
+      );
     }
     const manifest = (await response.json()) as ModelManifest;
     if (!Array.isArray(manifest.models) || manifest.models.length !== 3) {
-      throw new Error("On-device crop model manifest is invalid.");
+      throw new Error(
+        "On-device crop model manifest is invalid (expected rice, cotton and chilli models)."
+      );
     }
     return manifest;
+  });
+  manifestPromise.catch(() => {
+    manifestPromise = undefined;
   });
   return manifestPromise;
 }
@@ -120,15 +171,64 @@ async function imageToCanvas(file: Blob, width: number, height: number) {
   }
 }
 
+/** Decode the photo on a small canvas and run the deterministic heuristic. */
+export async function runHeuristicDiseaseInference(
+  crop: SupportedCrop,
+  file: Blob,
+  symptomText = ""
+): Promise<OfflineDiseaseResult & { heuristicReasons: string[] }> {
+  const lightingPoor = await inspectImageLighting(file).catch(() => false);
+  const { canvas, context } = await imageToCanvas(file, 96, 96);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const metrics = analyzeLeafPixels(pixels, 4);
+  const parsed = parseCropSymptoms(symptomText, crop);
+  const heuristic = diagnoseFromLeafMetrics(crop, metrics, parsed.matchedSymptoms);
+  return {
+    crop,
+    disease: heuristic.disease,
+    diseaseName: heuristic.disease,
+    confidence: heuristic.confidence,
+    probabilities: { [heuristic.disease]: heuristic.confidence },
+    model: "Offline Symptom & Leaf Analyzer",
+    diagnosisSource: "heuristic",
+    lightingPoor: lightingPoor || heuristic.lightingPoor,
+    heuristicReasons: heuristic.reasons,
+  };
+}
+
 export async function runOfflineDiseaseInference(
   crop: string,
   file: Blob,
-  language: string
+  language: string,
+  symptomText = ""
 ): Promise<OfflineDiseaseResult> {
   if (!isSupportedCrop(crop)) {
     throw new Error("Offline image screening supports Rice, Cotton, and Chilli.");
   }
-  const lightingPoor = await inspectImageLighting(file);
+  try {
+    return await runLiteRtDiseaseInference(crop, file, language);
+  } catch (liteRtError) {
+    // LiteRT (missing .tflite/WASM, bad output, decode failure, ...) must
+    // never surface as a dead-end "Unable to analyze" — fall back locally.
+    const fallbackReason = describeLiteRtError(liteRtError);
+    console.warn(
+      `LiteRT unavailable for ${crop}; using offline symptom & leaf analyzer. Reason: ${fallbackReason}`
+    );
+    const heuristicResult = await runHeuristicDiseaseInference(
+      crop,
+      file,
+      symptomText
+    );
+    return { ...heuristicResult, fallbackReason };
+  }
+}
+
+async function runLiteRtDiseaseInference(
+  crop: SupportedCrop,
+  file: Blob,
+  language: string
+): Promise<OfflineDiseaseResult> {
+  const lightingPoor = await inspectImageLighting(file).catch(() => false);
   const { model, config } = await getModel(crop);
   const [height, width] = config.inputShape.slice(-3, -1);
   if (!height || !width) {
@@ -199,7 +299,8 @@ export async function runOfflineDiseaseInference(
           Math.round(values[index] * 10000) / 100,
         ])
       ),
-      model: "On-Device AI Engine (Offline)",
+      model: "Offline LiteRT Engine",
+      diagnosisSource: "litert",
       lightingPoor,
     };
   } finally {

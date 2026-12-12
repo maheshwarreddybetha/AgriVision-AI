@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   combineInferenceConfidence,
+  getDiagnosisSourceBadge,
   getTargetLanguageInstruction,
   getTargetLanguageName,
   parseCropSymptoms,
@@ -45,6 +46,30 @@ test("voice prompt activates on low confidence or poor lighting", () => {
   assert.equal(shouldPromptVoiceDiagnosis(69.99, false), true);
   assert.equal(shouldPromptVoiceDiagnosis(90, true), true);
   assert.equal(shouldPromptVoiceDiagnosis(70, false), false);
+});
+
+test("diagnosis source badges name the exact engine that produced the result", () => {
+  assert.equal(
+    getDiagnosisSourceBadge({ diagnosisSource: "litert" }).label,
+    "Offline LiteRT Engine"
+  );
+  assert.equal(
+    getDiagnosisSourceBadge({ diagnosisSource: "cloud-vision" }).label,
+    "Cloud Vision AI"
+  );
+  assert.equal(
+    getDiagnosisSourceBadge({ diagnosisSource: "heuristic" }).label,
+    "Offline Symptom & Leaf Analyzer"
+  );
+  assert.equal(
+    getDiagnosisSourceBadge({ model: "Cloud Vision AI (Gemini)" }).source,
+    "cloud-vision"
+  );
+  assert.equal(
+    getDiagnosisSourceBadge({ model: "On-Device AI Engine (Offline)" }).source,
+    "litert"
+  );
+  assert.equal(getDiagnosisSourceBadge({}).source, "unknown");
 });
 
 test("target language instructions include the language name and code", () => {

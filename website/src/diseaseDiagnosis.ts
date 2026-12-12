@@ -50,6 +50,97 @@ const languageNames: Record<AppLanguage, string> = {
   ur: "Urdu",
 };
 
+export type DiagnosisSource =
+  | "litert"
+  | "cloud-vision"
+  | "backend-model"
+  | "heuristic"
+  | "unknown";
+
+export const DIAGNOSIS_SOURCE_BADGES: Record<
+  DiagnosisSource,
+  { label: string; detail: string }
+> = {
+  litert: {
+    label: "Offline LiteRT Engine",
+    detail: "Analyzed on this device by the bundled LiteRT model.",
+  },
+  "cloud-vision": {
+    label: "Cloud Vision AI",
+    detail: "Analyzed online by the AYVAM backend vision service.",
+  },
+  "backend-model": {
+    label: "Backend ML Model",
+    detail: "Analyzed online by the AYVAM server-side crop model.",
+  },
+  heuristic: {
+    label: "Offline Symptom & Leaf Analyzer",
+    detail:
+      "Offline color/lesion heuristic screening only; confirm in the field.",
+  },
+  unknown: {
+    label: "AYVAM AI",
+    detail: "Image-based screening only.",
+  },
+};
+
+export function getDiagnosisSourceBadge(result: {
+  diagnosisSource?: unknown;
+  source?: unknown;
+  model?: unknown;
+  offline?: unknown;
+}): { source: DiagnosisSource; label: string; detail: string } {
+  const explicit = String(
+    result.diagnosisSource || result.source || ""
+  ).toLowerCase();
+  let source: DiagnosisSource = "unknown";
+  if (
+    explicit.includes("litert") ||
+    explicit.includes("on-device") ||
+    explicit.includes("offline-ml")
+  ) {
+    source = "litert";
+  } else if (
+    explicit.includes("cloud") ||
+    explicit.includes("gemini") ||
+    explicit.includes("vision")
+  ) {
+    source = "cloud-vision";
+  } else if (
+    explicit.includes("heuristic") ||
+    explicit.includes("symptom") ||
+    explicit.includes("leaf-analyzer") ||
+    explicit.includes("leaf analyzer")
+  ) {
+    source = "heuristic";
+  } else if (explicit.includes("backend")) {
+    source = "backend-model";
+  } else {
+    const model = String(result.model || "").toLowerCase();
+    if (model.includes("cloud vision") || model.includes("gemini")) {
+      source = "cloud-vision";
+    } else if (
+      model.includes("offline symptom") ||
+      model.includes("heuristic") ||
+      model.includes("leaf analyzer")
+    ) {
+      source = "heuristic";
+    } else if (
+      model.includes("on-device") ||
+      model.includes("offline") ||
+      model.includes("litert")
+    ) {
+      source = "litert";
+    } else if (model) {
+      source = "backend-model";
+    } else if (result.offline === true) {
+      source = "litert";
+    }
+  }
+  const badge = DIAGNOSIS_SOURCE_BADGES[source];
+  return { source, label: badge.label, detail: badge.detail };
+}
+
 export function getTargetLanguageName(language: string) {
   return languageNames[language as AppLanguage] || languageNames.en;
 }

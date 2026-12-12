@@ -15,13 +15,21 @@ const destinationDir = path.join(websiteDir, "public", "litert-wasm");
 
 await mkdir(destinationDir, { recursive: true });
 const files = await readdir(sourceDir);
-const wasmFiles = files.filter(
-  (file) =>
-    file === "litert_wasm_internal.js" ||
-    file === "litert_wasm_internal.wasm" ||
-    file === "litert_wasm_compat_internal.js" ||
-    file === "litert_wasm_compat_internal.wasm"
+const requiredWasmFiles = [
+  "litert_wasm_internal.js",
+  "litert_wasm_internal.wasm",
+  "litert_wasm_compat_internal.js",
+  "litert_wasm_compat_internal.wasm",
+];
+const wasmFiles = files.filter((file) => requiredWasmFiles.includes(file));
+const missingWasmFiles = requiredWasmFiles.filter(
+  (file) => !files.includes(file)
 );
+if (missingWasmFiles.length > 0) {
+  throw new Error(
+    `Missing LiteRT WASM runtime assets in ${sourceDir}: ${missingWasmFiles.join(", ")}`
+  );
+}
 if (wasmFiles.length === 0) {
   throw new Error(`LiteRT WASM runtime assets not found in ${sourceDir}`);
 }

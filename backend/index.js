@@ -6,6 +6,10 @@ const os = require("os");
 const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
+const {
+  analyzeImageWithGemini,
+  getGeminiConfig,
+} = require("./routes/diseaseVision");
 const cropData = require("./cropData");
 const { createFertilizerGuide } = require("./fertilizerEngine");
 const { logDiseaseScan } = require("./services/heatmapService");
@@ -118,7 +122,8 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json());
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ limit: "15mb", extended: true }));
 
 const backendStatus = {
   success: true,
@@ -2685,20 +2690,71 @@ app.post(
       }
 
       // --------------------------------------------------
-      // AYVAM crop-specific ML inference
+      // AYVAM crop-specific ML inference (guest-friendly: no auth
+      // middleware on this route, so pre-login scans work online too).
+      // If the local Python model cannot run, fall back to Gemini cloud
+      // vision when GEMINI_API_KEY is configured, and always report the
+      // exact underlying reason instead of a generic failure.
       // --------------------------------------------------
 
-      const prediction =
-        cropContext === "rice"
-          ? await runAyvamRiceModel(
-              req.file.buffer,
-              req.file.originalname
-            )
-          : await runAyvamCropModel(
-              cropContext,
-              req.file.buffer,
-              req.file.originalname
-            );
+      let prediction = null;
+      let modelFailureReason = "";
+      try {
+        prediction =
+          cropContext === "rice"
+            ? await runAyvamRiceModel(
+                req.file.buffer,
+                req.file.originalname
+              )
+            : await runAyvamCropModel(
+                cropContext,
+                req.file.buffer,
+                req.file.originalname
+              );
+      } catch (modelError) {
+        modelFailureReason = String(
+          modelError?.message || modelError || "AYVAM model inference failed."
+        );
+        console.error(
+          `AYVAM ${cropContext} model failed; trying cloud vision fallback. Reason: ${modelFailureReason}`
+        );
+
+        const geminiConfig = getGeminiConfig();
+        if (geminiConfig.configured) {
+          try {
+            const cloud = await analyzeImageWithGemini({
+              imageBuffer: req.file.buffer,
+              mimeType: req.file.mimetype,
+              language,
+              crop: cropContext,
+            });
+            return res.json({
+              success: true,
+              result: {
+                ...normalizeDiseaseResult(cloud.result),
+                diagnosisSource: "cloud-vision",
+                fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used Cloud Vision AI instead.`,
+              },
+              farmContextUsed: Boolean(farmContext),
+              language,
+              model: cloud.model,
+              diagnosisSource: "cloud-vision",
+              fallbackReason: `Backend ML model unavailable (${modelFailureReason}); used Cloud Vision AI instead.`,
+            });
+          } catch (cloudError) {
+            console.error("Cloud vision fallback failed:", cloudError.message);
+            modelFailureReason = `${modelFailureReason} Cloud vision fallback also failed: ${cloudError.message}`;
+          }
+        } else {
+          modelFailureReason = `${modelFailureReason} Cloud vision fallback unavailable: GEMINI_API_KEY is not configured on the backend.`;
+        }
+        throw Object.assign(
+          new Error(
+            `Unable to analyze the crop image on the server. ${modelFailureReason}`
+          ),
+          { code: "DISEASE_ANALYSIS_FAILED", cause: modelFailureReason }
+        );
+      }
 
       // --------------------------------------------------
       // Build farmer-facing result
@@ -2746,8 +2802,10 @@ app.post(
       res.json({
         success: true,
 
-        result:
-          normalizedResult,
+        result: {
+          ...normalizedResult,
+          diagnosisSource: "backend-model",
+        },
 
         farmContextUsed:
           Boolean(
@@ -2757,7 +2815,10 @@ app.post(
         language,
 
         model:
-          prediction.model,
+          prediction.model ||
+          "AYVAM crop-specific MobileNetV2 (backend)",
+
+        diagnosisSource: "backend-model",
       });
     } catch (error) {
       console.error(
@@ -2791,10 +2852,22 @@ app.post(
         });
       }
 
-      res.status(500).json({
+      const reason =
+        error && error.cause
+          ? String(error.cause)
+          : error && error.message
+            ? String(error.message)
+            : "Unknown server error while running the crop model.";
+      const geminiConfigured = getGeminiConfig().configured;
+      return res.status(500).json({
         success: false,
-        message:
-          "Unable to analyze the crop image.",
+        code:
+          (error && error.code) || "DISEASE_ANALYSIS_FAILED",
+        message: `Unable to analyze the crop image on the server. Reason: ${reason}`,
+        reason,
+        geminiConfigured,
+        hint:
+          "If the Python model is unavailable, set GEMINI_API_KEY on the backend to enable the Cloud Vision AI fallback, or use the app's offline analyzer.",
       });
     }
   }

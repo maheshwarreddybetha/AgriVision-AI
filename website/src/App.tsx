@@ -40,6 +40,7 @@ import {
 } from "./diseaseLocalization";
 import {
   combineInferenceConfidence,
+  getDiagnosisSourceBadge,
   inspectImageLighting,
   parseCropSymptoms,
   shouldPromptVoiceDiagnosis,
@@ -3781,6 +3782,17 @@ function App() {
     const [authSubmitting, setAuthSubmitting] =
     useState(false);
 
+  // Guests can scan a crop leaf without logging in: dismiss the onboarding
+  // wizard / login modal, remember the dismissal, and go straight to the
+  // Disease Detection page (which has no auth gate and works offline too).
+  const handleGuestDiseaseScan = () => {
+    localStorage.setItem("ayvam-onboarding-dismissed", "true");
+    setShowOnboarding(false);
+    setShowAuthModal(false);
+    setAuthError("");
+    setActivePage("Disease Detection");
+  };
+
       const [showAccountMenu, setShowAccountMenu] =
     useState(false);
 
@@ -5064,6 +5076,36 @@ useEffect(() => {
         </div>
       </section>
 
+      {!authFarmer && (
+        <section
+          className="overview-card"
+          style={{
+            padding: "20px",
+            marginBottom: "20px",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "12px",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <strong>📷 Scan a crop leaf — no login needed</strong>
+            <div style={{ fontSize: "13px", opacity: 0.8, marginTop: "4px" }}>
+              Upload or photograph a leaf and get instant disease screening,
+              online or on this device.
+            </div>
+          </div>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={handleGuestDiseaseScan}
+          >
+            Scan Crop Disease →
+          </button>
+        </section>
+      )}
+
       <section className="section-heading">
         <div>
           <p className="section-kicker">
@@ -5654,7 +5696,8 @@ useEffect(() => {
         const prediction = await offline.runOfflineDiseaseInference(
           supportedCrop,
           diseaseImage,
-          language
+          language,
+          voiceTranscript
         );
         const parsedSymptoms = parseCropSymptoms(
           voiceTranscript,
@@ -5694,6 +5737,9 @@ useEffect(() => {
               : []),
           ],
           model: prediction.model,
+          diagnosisSource: prediction.diagnosisSource,
+          fallbackReason: prediction.fallbackReason || "",
+          heuristicReasons: prediction.heuristicReasons || [],
           offline: true,
         };
         setDiseaseResult(result);
@@ -5783,9 +5829,12 @@ useEffect(() => {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(
+        const reason =
+          data.reason ||
           data.message ||
-            "Unable to analyze the crop image."
+          `Backend returned HTTP ${response.status} without a reason.`;
+        throw new Error(
+          `Online analysis failed (${response.status}): ${reason}`
         );
       }
 
@@ -5800,6 +5849,12 @@ useEffect(() => {
           ? {
               ...rawResult,
               model: data.model || rawResult.model,
+              diagnosisSource:
+                (rawResult as Record<string, unknown>).diagnosisSource ||
+                data.diagnosisSource ||
+                (String(data.model || "").toLowerCase().includes("gemini")
+                  ? "cloud-vision"
+                  : "backend-model"),
             }
           : rawResult;
       const onlineConfidence = Number(
@@ -5857,24 +5912,50 @@ useEffect(() => {
         error
       );
 
-      if (!navigator.onLine && getSupportedDiseaseCrop(selectedCrop)) {
+      // Never dead-end on "Unable to analyze": whenever the online path
+      // fails (offline device, backend down, missing GEMINI_API_KEY, model
+      // error...) retry with the on-device LiteRT/heuristic analyzer, and
+      // only if even that fails show BOTH exact reasons to the farmer.
+      const supportedForFallback = getSupportedDiseaseCrop(selectedCrop);
+      if (runOfflineDiagnosis && supportedForFallback) {
         try {
-          if (!runOfflineDiagnosis) throw error;
           await runOfflineDiagnosis();
+          const backendReason = formatBackendError(
+            error,
+            "Online analysis failed."
+          );
+          setDiseaseResult((current: Record<string, unknown> | null) =>
+            current
+              ? {
+                  ...current,
+                  fallbackReason:
+                    (typeof current.fallbackReason === "string" &&
+                    current.fallbackReason
+                      ? `${current.fallbackReason} `
+                      : "") +
+                    `Online analysis unavailable (${backendReason}); completed on this device.`,
+                }
+              : current
+          );
         } catch (offlineError) {
           console.error("Offline disease inference failed:", offlineError);
           setDiseaseError(
-            formatBackendError(
+            `Analysis could not be completed. Online: ${formatBackendError(
+              error,
+              "Online analysis failed."
+            )} Offline analyzer: ${formatBackendError(
               offlineError,
-              "Offline models are unavailable. Reconnect and try again."
-            )
+              "Offline LiteRT/heuristic analyzer failed."
+            )}`
           );
         }
       } else {
         setDiseaseError(
           formatBackendError(
             error,
-            "I couldn't analyze this crop image. Please make sure the AYVAM AI backend is running."
+            supportedForFallback
+              ? "I couldn't analyze this crop image. Please make sure the AYVAM AI backend is running."
+              : "Online analysis failed, and offline screening needs a Rice, Cotton, or Chilli crop selection."
           )
         );
       }
@@ -8121,6 +8202,46 @@ useEffect(() => {
                         }}
                       >
                         {diseaseLabels.model}: {String(result.model)}
+                      </div>
+                    )}
+
+                    {(diseaseResult?.model ||
+                      diseaseResult?.diagnosisSource ||
+                      diseaseResult?.fallbackReason) && (
+                      <div
+                        style={{
+                          marginTop: "10px",
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          background: "rgba(34, 197, 94, 0.08)",
+                          border: "1px solid rgba(34, 197, 94, 0.22)",
+                          fontSize: "12px",
+                          lineHeight: 1.55,
+                        }}
+                      >
+                        <strong>🤖 {getDiagnosisSourceBadge(result).label}</strong>
+                        <div style={{ opacity: 0.78 }}>
+                          {getDiagnosisSourceBadge(result).detail}
+                        </div>
+                        {typeof diseaseResult.fallbackReason === "string" &&
+                          diseaseResult.fallbackReason.trim() && (
+                            <div style={{ marginTop: "6px", opacity: 0.85 }}>
+                              ⚠️ {diseaseResult.fallbackReason}
+                            </div>
+                          )}
+                        {Array.isArray(diseaseResult.heuristicReasons) &&
+                          diseaseResult.heuristicReasons.length > 0 && (
+                            <div style={{ marginTop: "6px", opacity: 0.85 }}>
+                              <strong>Why this result:</strong>
+                              <ul style={{ margin: "4px 0 0", paddingLeft: "18px" }}>
+                                {diseaseResult.heuristicReasons.map(
+                                  (reason: string, index: number) => (
+                                    <li key={index}>{reason}</li>
+                                  )
+                                )}
+                              </ul>
+                            </div>
+                          )}
                       </div>
                     )}
                   </div>
@@ -11251,6 +11372,25 @@ const renderWeatherPage = () => {
                       Create account
                     </button>
                   </p>
+
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={handleGuestDiseaseScan}
+                    style={{ width: "100%", marginTop: "14px" }}
+                  >
+                    📷 Scan Crop Disease Without Login
+                  </button>
+                  <p
+                    style={{
+                      textAlign: "center",
+                      marginTop: "8px",
+                      fontSize: "12px",
+                      color: "#64748b",
+                    }}
+                  >
+                    No account needed — works online or on this device.
+                  </p>
                 </>
               ) : (
                 <>
@@ -11359,6 +11499,7 @@ const renderWeatherPage = () => {
             localStorage.setItem("ayvam-onboarding-dismissed", "true");
             setShowOnboarding(false);
           }}
+          onGuestScan={handleGuestDiseaseScan}
         />
       )}
     </div>
