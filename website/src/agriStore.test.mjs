@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildAmazonUrl, buildBigHaatUrl, buildDealerWaitlistHref, buildFlipkartUrl,
+  buildMandiListText, buildMarketplaceLinks, classifyProduct, fallbackCatalog,
+  isOnlineBuyable, isSubsidizedFco, marketplaceQueryFor, mergeSupplementalCatalog,
+  readAffiliateEnv, upsertMandiListLine,
+} from "./agriStore.ts";
+import { getAgriStoreLanguage, getAgriStoreUiStrings } from "./agriStoreUiText.ts";
+
+const TAGS = { amazonTag: "ayvam-21", flipkartAffid: "ayvamfk", bighaatPrefix: "&affid=bighaat-ayvam" };
+
+test("affiliate URLs work with no env tags", () => {
+  assert.equal(buildAmazonUrl("Neem Cake 25 kg"), "https://www.amazon.in/s?k=Neem%20Cake%2025%20kg");
+  assert.equal(buildFlipkartUrl("Zinc Sulphate 10 kg"), "https://www.flipkart.com/search?q=Zinc%20Sulphate%2010%20kg");
+  assert.equal(buildBigHaatUrl("Vermicompost 50 kg"), "https://www.bighaat.com/search?q=Vermicompost%2050%20kg");
+  const links = buildMarketplaceLinks("Neem Cake 25 kg", {});
+  assert.ok(!links.amazon.includes("tag=") && !links.flipkart.includes("affid=") && !links.bighaat.includes("affid="));
+});
+
+test("affiliate URLs attach tracking tags when env IDs are present", () => {
+  assert.equal(buildAmazonUrl("Bio-fertilizer Azotobacter 1 kg pack", TAGS),
+    "https://www.amazon.in/s?k=Bio-fertilizer%20Azotobacter%201%20kg%20pack&tag=ayvam-21");
+  assert.equal(buildFlipkartUrl("Knapsack Sprayer 16 litre", TAGS),
+    "https://www.flipkart.com/search?q=Knapsack%20Sprayer%2016%20litre&affid=ayvamfk");
+  assert.equal(buildBigHaatUrl("Neem Cake 25 kg", TAGS),
+    "https://www.bighaat.com/search?q=Neem%20Cake%2025%20kg&affid=bighaat-ayvam");
+  assert.equal(buildBigHaatUrl("Neem Cake 25 kg", { bighaatPrefix: "bh-07" }),
+    "https://www.bighaat.com/search?q=Neem%20Cake%2025%20kg&affid=bh-07");
+  assert.equal(buildBigHaatUrl("Neem Cake 25 kg", { bighaatPrefix: "https://www.bighaat.com/search?q={query}&src=ayvam" }),
+    "https://www.bighaat.com/search?q=Neem%20Cake%2025%20kg&src=ayvam");
+});
+
+test("readAffiliateEnv trims and drops blank values", () => {
+  assert.deepEqual(
+    readAffiliateEnv({ VITE_AMAZON_AFFILIATE_TAG: "  ayvam-21 ", VITE_FLIPKART_AFFID: "", VITE_BIGHAAT_AFFILIATE_PREFIX: "  " }),
+    { amazonTag: "ayvam-21", flipkartAffid: undefined, bighaatPrefix: undefined },
+  );
+  assert.deepEqual(readAffiliateEnv({}), { amazonTag: undefined, flipkartAffid: undefined, bighaatPrefix: undefined });
+});
+
+test("subsidized FCO vs online-buyable classification", () => {
+  const byId = Object.fromEntries(fallbackCatalog().map((p) => [p.id, p]));
+  for (const id of ["urea-46n-50kg", "dap-18-46-0-50kg", "mop-0-0-60-50kg", "npk-20-20-0-13-50kg", "npk-10-26-26-50kg", "gypsum-50kg"]) {
+    assert.equal(classifyProduct(byId[id]), "subsidized", id);
+    assert.ok(isSubsidizedFco(byId[id])); assert.ok(!isOnlineBuyable(byId[id]));
+  }
+  for (const id of ["vermicompost-50kg", "neem-cake-25kg", "zinc-sulphate-10kg", "micronutrient-mix-5kg", "neem-oil-1l", "trichoderma-1kg", "bio-fertilizer-azotobacter-1kg", "knapsack-sprayer-16l", "hand-weeder-tool"]) {
+    assert.equal(classifyProduct(byId[id]), "online", id);
+    assert.ok(isOnlineBuyable(byId[id]));
+  }
+  assert.equal(classifyProduct({ id: "x", name: "Urea Gold", category: "Fertilizers" }), "subsidized");
+  assert.equal(classifyProduct({ id: "y", name: "Neem Cake", category: "Organic" }), "online");
+});
+
+test("catalog operators: query, supplemental merge, fallback coverage", () => {
+  assert.equal(marketplaceQueryFor({ name: "Neem  Cake", packSize: " 25 kg bag " }), "Neem Cake 25 kg bag");
+  const merged = mergeSupplementalCatalog(fallbackCatalog().slice(0, 2));
+  assert.equal(merged.length, 5);
+  assert.ok(merged.some((p) => p.id === "knapsack-sprayer-16l"));
+  assert.equal(mergeSupplementalCatalog(fallbackCatalog()).length, fallbackCatalog().length);
+});
+
+test("Mandi Shopping List helpers", () => {
+  let list = upsertMandiListLine([], { productId: "urea-46n-50kg", quantity: 2, recommendedDosage: "46 kg/ha" });
+  list = upsertMandiListLine(list, { productId: "urea-46n-50kg", quantity: 3 });
+  assert.equal(list.length, 1); assert.equal(list[0].quantity, 3);
+  const text = buildMandiListText(
+    [{ productId: "urea-46n-50kg", quantity: 3, name: "Urea (46% N)", packSize: "50 kg bag", recommendedDosage: "46 kg/ha" }],
+    "My Mandi Shopping List / Soil Dosage Slip",
+  );
+  assert.ok(text.includes("Urea (46% N) (50 kg bag) × 3"));
+  assert.ok(text.includes("46 kg/ha"));
+  assert.equal(buildMandiListText([], "Header"), "Header");
+});
+
+test("dealer waitlist href: WhatsApp preferred, mailto fallback", () => {
+  const wa = buildDealerWaitlistHref({ whatsapp: "+91 98765 43210" }, "Subject", "Body");
+  assert.ok(wa.startsWith("https://wa.me/919876543210?text="));
+  const mail = buildDealerWaitlistHref({}, "Subject", "Body");
+  assert.ok(mail.startsWith("mailto:partners@ayvam.ai?subject=Subject"));
+  const custom = buildDealerWaitlistHref({ email: "dealers@ayvam.ai" }, "S", "B");
+  assert.ok(custom.startsWith("mailto:dealers@ayvam.ai"));
+
+test("4-language UI strings: keys present, localized, exact disclosure", () => {
+  for (const [code, lang] of [["te", "te"], ["hi", "hi"], ["ta", "ta"], ["xx", "en"], [undefined, "en"]]) {
+    assert.equal(getAgriStoreLanguage(code), lang);
+  }
+  const keyChecks = [
+    "title", "disclosure", "buyOnAmazon", "buyOnFlipkart", "buyOnBighaat",
+    "fcoBadge", "listTitle", "addToListLabel", "notifyLabel", "dealerLinkLabel",
+  ];
+  const en = getAgriStoreUiStrings("en");
+  for (const l of ["en", "te", "hi", "ta"]) {
+    const s = getAgriStoreUiStrings(l);
+    for (const key of keyChecks) assert.ok(s[key], `${l}.${key}`);
+    assert.ok(s.shoppingListLabel(2).includes("2"));
+    assert.ok(s.soilHintReady("Farm A", "Rice").includes("Farm A"));
+    assert.ok(s.disclosure.includes("e-PoS"));
+    assert.ok(s.fcoBadge.includes("e-PoS"));
+  }
+  assert.equal(en.disclosure,
+    "AYVAM AI compares standard input options. Purchasing through Amazon, Flipkart, or BigHaat links supports AYVAM AI via a small partner commission at zero extra cost to you. Subsidized Urea/DAP/MOP must be purchased at authorized local e-PoS outlets.");
+  assert.equal(en.fcoBadge,
+    "Subsidized FCO Fertilizer — Available at Local Govt / PACS / Mandal Dealer (Aadhaar e-PoS Required)");
+  for (const l of ["te", "hi", "ta"]) {
+    assert.notEqual(getAgriStoreUiStrings(l).title, en.title, l);
+    assert.notEqual(getAgriStoreUiStrings(l).disclosure, en.disclosure, l);
+    assert.notEqual(getAgriStoreUiStrings(l).fcoBadge, en.fcoBadge, l);
+  }
+});
+
+});

@@ -10755,6 +10755,7 @@ const renderWeatherPage = () => {
               farmerLocation={authFarmer?.farmLocation || {}}
               farms={farms}
               recommendation={storeRecommendation}
+              language={language}
               onClearRecommendation={() => setStoreRecommendation(null)}
               onSignIn={() => {
                 localStorage.removeItem("ayvam-onboarding-dismissed");
