@@ -33,6 +33,7 @@ type Props = {
   onClearRecommendation: () => void;
   onSignIn: () => void;
   language?: string;
+  initialView?: "products" | "list" | "orders";
 };
 
 type ViewTab = "products" | "list" | "orders";
@@ -51,7 +52,7 @@ function readStored<T>(key: string, fallback: T): T {
 
 export default function AgriStore({
   farmerId, farms, recommendation,
-  onClearRecommendation, onSignIn, language = "en",
+  onClearRecommendation, onSignIn, language = "en", initialView = "products",
 }: Props) {
   const s = getAgriStoreUiStrings(language);
   const affiliateConfig = useMemo(() => readAffiliateEnv(), []);
@@ -67,7 +68,7 @@ export default function AgriStore({
   const [list, setList] = useState<MandiListLine[]>(() => readStored(listStorageKey, []));
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [channel, setChannel] = useState<AgriChannel>("online");
-  const [view, setView] = useState<ViewTab>("products");
+  const [view, setView] = useState<ViewTab>(initialView);
   const [search, setSearch] = useState("");
   const [cropFilter, setCropFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");

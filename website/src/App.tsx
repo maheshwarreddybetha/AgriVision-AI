@@ -3680,6 +3680,20 @@ function App() {
   const [activePage, setActivePage] =
     useState("Dashboard");
 
+  const [mobileMenuOpen, setMobileMenuOpen] =
+    useState(false);
+
+  const [agriStoreInitialView, setAgriStoreInitialView] =
+    useState<"products" | "list">("products");
+
+  const goToPage = (page: string) => {
+    if (page !== "Agri Store") {
+      setAgriStoreInitialView("products");
+    }
+    setActivePage(page);
+    setMobileMenuOpen(false);
+  };
+
   const [language, setLanguage] =
     useState<Language>(() => {
       const savedLanguage =
@@ -5000,6 +5014,39 @@ useEffect(() => {
 
   const renderDashboard = () => (
     <section className="dashboard-page">
+      <section
+        className="agri-store-quick-card"
+        aria-label="Agri Store quick access"
+      >
+        <div>
+          <h2>🛒 Agri Store</h2>
+          <p>
+            Buy fertilizers and farm inputs online, or prepare your
+            Mandi Dosage Slip for the fertilizer shop — in one tap.
+          </p>
+        </div>
+        <div className="agri-store-quick-actions">
+          <button
+            type="button"
+            onClick={() => {
+              setAgriStoreInitialView("products");
+              setActivePage("Agri Store");
+            }}
+          >
+            Open Agri Store
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAgriStoreInitialView("list");
+              setActivePage("Agri Store");
+            }}
+          >
+            Mandi Dosage Slip
+          </button>
+        </div>
+      </section>
+
       <section className="hero-card">
         <div className="hero-content">
           <p className="hero-small">
@@ -10399,7 +10446,19 @@ const renderWeatherPage = () => {
   };
   return (
     <div className="app">
-      <aside className="sidebar">
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="mobile-menu-backdrop"
+          aria-label="Close menu"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      <aside
+        id="app-sidebar"
+        className={mobileMenuOpen ? "sidebar sidebar-open" : "sidebar"}
+      >
         <div className="brand">
           <div className="brand-logo">
             <img src="/ayvam-ai-logo.png" alt="AYVAM AI logo" />
@@ -10432,7 +10491,7 @@ const renderWeatherPage = () => {
                   setShowOnboarding(true);
                   return;
                 }
-                setActivePage(item.name);
+                goToPage(item.name);
               }}
             >
               <span className="menu-icon">
@@ -10481,6 +10540,17 @@ const renderWeatherPage = () => {
 
       <main className="main">
         <header className="topbar">
+          <button
+            type="button"
+            className="mobile-menu-toggle"
+            aria-label="Open navigation menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="app-sidebar"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            ☰ Menu
+          </button>
+
           <div>
             <p className="topbar-small">
               {t.welcome}
@@ -10766,6 +10836,7 @@ const renderWeatherPage = () => {
               farmerLocation={authFarmer?.farmLocation || {}}
               farms={farms}
               recommendation={storeRecommendation}
+              initialView={agriStoreInitialView}
               language={language}
               onClearRecommendation={() => setStoreRecommendation(null)}
               onSignIn={() => {
@@ -10812,7 +10883,7 @@ const renderWeatherPage = () => {
             type="button"
             className={activePage === item.name ? "mobile-bottom-item active" : "mobile-bottom-item"}
             aria-current={activePage === item.name ? "page" : undefined}
-            onClick={() => setActivePage(item.name)}
+            onClick={() => goToPage(item.name)}
           >
             <span aria-hidden="true">{item.icon}</span>
             <span>{item.label}</span>

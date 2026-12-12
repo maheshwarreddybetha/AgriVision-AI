@@ -2547,12 +2547,12 @@ select:focus-visible {
 /* Mobile bottom navigation — guest-accessible quick access (incl. Agri Store). */
 .mobile-bottom-nav { display: none; }
 
-@media (max-width: 650px) {
+@media (max-width: 900px) {
   .mobile-bottom-nav {
-    display: flex;
-    position: fixed;
+    display: flex !important;
+    position: fixed !important;
     left: 0; right: 0; bottom: 0;
-    z-index: 60;
+    z-index: 9999 !important;
     background: #ffffff;
     border-top: 1px solid var(--border);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
@@ -2574,4 +2574,141 @@ select:focus-visible {
   }
   .mobile-bottom-item.active { color: var(--green-dark); }
   .mobile-bottom-item > span:first-child { font-size: 20px; line-height: 1.2; }
+}
+
+/* ===== Mobile drawer toggle + Agri Store quick card =====
+   Appended last in this file so these rules win over the earlier
+   <=900px static-sidebar rules above (same specificity, later wins). */
+.mobile-menu-toggle { display: none; }
+
+.agri-store-quick-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: 17px;
+  background: linear-gradient(145deg, #effaf2, #f7fcf8);
+  border: 1px solid #dcefe2;
+  box-shadow: 0 5px 18px rgba(38, 72, 52, 0.04);
+}
+
+.agri-store-quick-card h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: var(--green-dark);
+}
+
+.agri-store-quick-card p {
+  margin: 0;
+  max-width: 560px;
+  color: #74847b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.agri-store-quick-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.agri-store-quick-actions button {
+  border: 0;
+  border-radius: 10px;
+  background: var(--green);
+  color: #fff;
+  padding: 11px 15px;
+  font-size: 12px;
+  font-weight: 750;
+  box-shadow: 0 7px 18px rgba(31, 143, 77, 0.15);
+}
+
+.agri-store-quick-actions button:last-child {
+  background: #fff;
+  color: var(--green-dark);
+  border: 1px solid #cfe3d5;
+  box-shadow: none;
+}
+
+@media (max-width: 900px) {
+  /* Keep page content clear of the fixed bottom bar. */
+  .main .content,
+  .content {
+    padding-bottom: 84px !important;
+  }
+
+  .main {
+    padding-bottom: 84px;
+  }
+
+  /* ☰ Menu toggle in the top header. */
+  .mobile-menu-toggle {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    min-height: 42px;
+    padding: 9px 13px;
+    border-radius: 10px;
+    border: 1px solid #dfe8e2;
+    background: #fff;
+    color: var(--green-dark);
+    font-size: 13px;
+    font-weight: 750;
+    white-space: nowrap;
+  }
+
+  .topbar {
+    gap: 12px;
+  }
+
+  /* The sidebar becomes an off-canvas drawer on small screens.
+     It stays in the DOM (hidden by translateX) so the full menu —
+     including Agri Store and Fertilizer Guide — is always present. */
+  .sidebar {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    width: min(84vw, 320px) !important;
+    height: 100dvh !important;
+    overflow-y: auto;
+    transform: translateX(-105%);
+    transition: transform 0.25s ease;
+    z-index: 10000 !important;
+  }
+
+  .sidebar.sidebar-open {
+    transform: translateX(0);
+    box-shadow: 0 0 0 9999px rgba(18, 37, 27, 0.42);
+  }
+
+  .sidebar .menu {
+    display: flex !important;
+    flex-direction: column;
+  }
+
+  .sidebar .menu-item {
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    font-size: 13px !important;
+    padding: 12px 13px !important;
+    gap: 12px !important;
+  }
+
+  .sidebar .sidebar-bottom {
+    display: block !important;
+  }
+
+  .mobile-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: transparent;
+    z-index: 9998;
+    cursor: pointer;
+  }
 }
