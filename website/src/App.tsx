@@ -24,6 +24,8 @@ import CropCalendar from "./components/CropCalendar";
 import CropLibrary from "./components/CropLibrary";
 import CommunityForum from "./components/CommunityForum";
 import MandiPrices from "./components/MandiPrices";
+import SprayAdvisor from "./components/SprayAdvisor";
+import ProfitCalculator from "./components/ProfitCalculator";
 import FertilizerStore from "./components/FertilizerStore";
 import SchemesDirectory from "./components/SchemesDirectory";
 import {
@@ -298,6 +300,8 @@ const translations: Record<Language, Record<string, string>> = {
     cropLibrary: "Pests & Diseases Library",
     communityForum: "Kisan Chaupal",
     mandiPrices: "Mandi Prices",
+    sprayIrrigation: "Spray & Irrigation",
+    profitCalculator: "Profit Calculator",
 
   },
   as: {
@@ -1078,6 +1082,8 @@ const translations: Record<Language, Record<string, string>> = {
     cropLibrary: "कीट और रोग पुस्तकालय",
     communityForum: "किसान चौपाल",
     mandiPrices: "मंडी भाव",
+    sprayIrrigation: "छिड़काव और सिंचाई",
+    profitCalculator: "लाभ कैलकुलेटर",
 
     addFirstFarm: "पहला खेत जोड़ें",
     totalArea: "कुल क्षेत्रफल",
@@ -3157,6 +3163,8 @@ const translations: Record<Language, Record<string, string>> = {
     cropLibrary: "பூச்சிகள் & நோய்கள் நூலகம்",
     communityForum: "கிசான் சௌபால்",
     mandiPrices: "மண்டி விலைகள்",
+    sprayIrrigation: "தெளிப்பு & நீர்ப்பாசனம்",
+    profitCalculator: "லாப கால்குலேட்டர்",
 
     farmLocation: "பண்ணை இருப்பிடம்",
     addLocation: "இருப்பிடத்தைச் சேர்க்கவும்",
@@ -3311,6 +3319,8 @@ const translations: Record<Language, Record<string, string>> = {
     cropLibrary: "చీడపీడలు & వ్యాధుల గ్రంథాలయం",
     communityForum: "కిసాన్ చౌపాల్",
     mandiPrices: "మండి ధరలు",
+    sprayIrrigation: "పిచికారి & నీటిపారుదల",
+    profitCalculator: "లాభ కాలిక్యులేటర్",
 
     farmLocation: "పొలం స్థానం",
     addLocation: "స్థానం జోడించండి",
@@ -4330,6 +4340,16 @@ function App() {
       name: "Mandi Prices",
       label: t.mandiPrices || "Mandi Prices",
       icon: "📊",
+    },
+    {
+      name: "Spray & Irrigation",
+      label: t.sprayIrrigation || "Spray & Irrigation",
+      icon: "🌦️",
+    },
+    {
+      name: "Profit Calculator",
+      label: t.profitCalculator || "Profit Calculator",
+      icon: "💰",
     },
     {
       name: "Disease Detection",
@@ -10568,6 +10588,23 @@ const renderWeatherPage = () => {
               key={authFarmer?.id || "guest"}
               language={language}
               profile={authFarmer}
+              farms={farms}
+            />
+          )}
+
+          {activePage === "Spray & Irrigation" && (
+            <SprayAdvisor
+              key={authFarmer?.id || "guest"}
+              language={language}
+              profile={authFarmer}
+              farms={farms}
+            />
+          )}
+
+          {activePage === "Profit Calculator" && (
+            <ProfitCalculator
+              key={authFarmer?.id || "guest"}
+              language={language}
               farms={farms}
             />
           )}
