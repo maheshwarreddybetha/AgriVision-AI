@@ -1,11 +1,16 @@
-import {
+﻿import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
   type ConfirmationResult,
   type User,
 } from "firebase/auth";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { apiFetch, buildApiUrl } from "../../api";
+import {
+  apiFetch,
+  buildApiUrl,
+  getBackendConfigState,
+  BACKEND_NOT_REACHABLE_MESSAGE,
+} from "../../api";
 import { firebaseAuth, isFirebaseConfigured } from "../../firebase";
 import OtpCodeInput from "./OtpCodeInput";
 import {
@@ -60,6 +65,7 @@ type Props = {
   ) => void;
   onExistingLogin: () => void;
   onDismiss: () => void;
+  onContinueAsGuest?: () => void;
 };
 
 type LocationLevel = "state" | "district" | "block" | "village";
@@ -135,6 +141,7 @@ export default function OnboardingWizard({
   onComplete,
   onExistingLogin,
   onDismiss,
+  onContinueAsGuest,
 }: Props) {
   const [step, setStep] = useState(0);
   const [authIntent, setAuthIntent] = useState<AuthIntent>("signup");
@@ -168,6 +175,21 @@ export default function OnboardingWizard({
   const [isSendingEmailOtp, setIsSendingEmailOtp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const backendState = getBackendConfigState();
+  const backendUnavailable = backendState.isNative && !backendState.isReachableConfig;
+  const continueAsGuest = useCallback(() => {
+    try {
+      localStorage.setItem("ayvam-guest-mode", "true");
+      localStorage.setItem("ayvam-onboarding-dismissed", "true");
+    } catch {
+      // Guest entry must never depend on storage availability.
+    }
+    if (onContinueAsGuest) {
+      onContinueAsGuest();
+    } else {
+      onDismiss();
+    }
+  }, [onContinueAsGuest, onDismiss]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -473,6 +495,12 @@ export default function OnboardingWizard({
   };
 
   const sendEmailOtp = async () => {
+    if (backendUnavailable) {
+      setError(
+        `${BACKEND_NOT_REACHABLE_MESSAGE}. You can continue in Guest Mode below, or configure a live API URL and rebuild the app.`
+      );
+      return;
+    }
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError("Enter a valid email address.");
@@ -809,7 +837,7 @@ export default function OnboardingWizard({
                 Choose your language
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                Select the language you’re most comfortable using.
+                Select the language youâ€™re most comfortable using.
               </p>
               <div className="mt-6 grid max-h-[42vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
                 {languages
@@ -867,6 +895,27 @@ export default function OnboardingWizard({
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
                 Choose whether to sign in or create an account, then verify by email or phone.
+              </p>
+              {backendUnavailable && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+                >
+                  <strong>Backend server not reachable â€” continue in Guest Mode or configure live API URL.</strong>
+                  <p className="mt-1">
+                    {backendState.configError ||
+                      "No live API URL is configured for this Android app (VITE_API_BASE_URL is unset or localhost), so Email OTP and Google Sign-In cannot reach the server. Guest Mode keeps all core features available."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={continueAsGuest}
+                    className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800"
+                  >
+                    Continue as Guest
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
               </p>
 
               <div className="mt-5 grid grid-cols-2 gap-3" role="group" aria-label="Account action">
@@ -954,7 +1003,7 @@ export default function OnboardingWizard({
                     className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSendingOtp
-                      ? "Sending code…"
+                      ? "Sending codeâ€¦"
                       : confirmation
                         ? resendCountdown > 0
                           ? `Resend code in ${resendCountdown}s`
@@ -993,7 +1042,9 @@ export default function OnboardingWizard({
                     Google Sign-In
                   </p>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    This sign-in option is coming soon.
+                    {backendUnavailable
+                      ? "Backend server not reachable â€” continue in Guest Mode or configure live API URL. Google Sign-In also needs Firebase configuration (VITE_FIREBASE_* in website/.env), which is not set in this build."
+                      : "Google Sign-In is not available in this build yet. It needs Firebase configuration (VITE_FIREBASE_* in website/.env) and this app domain added to Firebase authorized domains. You can use Email OTP instead."}
                   </p>
                 </div>
               )}
@@ -1032,7 +1083,7 @@ export default function OnboardingWizard({
                     onClick={() => void sendEmailOtp()}
                     className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {isSendingEmailOtp ? "Sending code…" : "Send email OTP"}
+                    {isSendingEmailOtp ? "Sending codeâ€¦" : "Send email OTP"}
                   </button>
                 ) : (
                   <div className="mt-3 space-y-2">
@@ -1043,7 +1094,7 @@ export default function OnboardingWizard({
                       className="w-full rounded-xl border border-emerald-700 px-4 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-200"
                     >
                       {isSendingEmailOtp
-                        ? "Sending code…"
+                        ? "Sending codeâ€¦"
                         : resendCountdown > 0
                           ? `Resend code in ${resendCountdown}s`
                           : "Resend email OTP"}
@@ -1072,7 +1123,14 @@ export default function OnboardingWizard({
               >
                 Use username and password instead
               </button>
-            </div>
+              <button
+                type="button"
+                onClick={continueAsGuest}
+                className="mt-2 block w-full rounded-xl border border-emerald-700 px-4 py-3 text-center text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:text-emerald-200 dark:hover:bg-emerald-950"
+              >
+                Continue as Guest
+              </button>
+              </div>
           )}
 
           {step === 2 && (
@@ -1116,7 +1174,7 @@ export default function OnboardingWizard({
                 className="mt-6 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSubmitting
-                  ? "Verifying…"
+                  ? "Verifyingâ€¦"
                   : authIntent === "signin"
                     ? "Verify and sign in"
                     : "Verify and continue"}
@@ -1212,7 +1270,7 @@ export default function OnboardingWizard({
                   </div>
                   <div className="mt-2 flex min-h-5 items-center justify-between gap-3 text-xs">
                     <span className="text-slate-500 dark:text-slate-400">
-                      3–24 characters: lowercase letters, numbers, underscores.
+                      3â€“24 characters: lowercase letters, numbers, underscores.
                     </span>
                     {usernameValid && (
                       <span
@@ -1226,7 +1284,7 @@ export default function OnboardingWizard({
                         }
                       >
                         {usernameStatus === "checking"
-                          ? "Checking…"
+                          ? "Checkingâ€¦"
                           : usernameStatus === "available"
                             ? "Available"
                             : usernameStatus === "taken"
@@ -1313,7 +1371,7 @@ export default function OnboardingWizard({
                   onClick={() => void requestCurrentLocation()}
                   className="rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
                 >
-                  {isLocating ? "Finding location…" : "◎ Use Current Location"}
+                  {isLocating ? "Finding locationâ€¦" : "â—Ž Use Current Location"}
                 </button>
               </div>
 
@@ -1478,13 +1536,13 @@ export default function OnboardingWizard({
                   onClick={backStep}
                   className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
                 >
-                  ← Back
+                  â† Back
                 </button>
               )}
               {step === 0 && (
                 <button
                   type="button"
-                  onClick={onDismiss}
+                  onClick={continueAsGuest}
                   className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900"
                 >
                   Maybe later
@@ -1500,7 +1558,7 @@ export default function OnboardingWizard({
                 onClick={nextStep}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:opacity-50"
               >
-                Next →
+                Next â†’
               </button>
             )}
             {step === 3 && profileSection === "identity" && (
@@ -1514,7 +1572,7 @@ export default function OnboardingWizard({
                 }}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Continue to farm details →
+                Continue to farm details â†’
               </button>
             )}
             {step === 3 && profileSection === "farm" && (
@@ -1528,13 +1586,13 @@ export default function OnboardingWizard({
                 onClick={() => void completeOnboarding()}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {isSubmitting ? "Saving profile…" : "Finish and open dashboard →"}
+                {isSubmitting ? "Saving profileâ€¦" : "Finish and open dashboard â†’"}
               </button>
             )}
           </div>
           {step === 3 && profileSection === "farm" && isLoadingLocations && (
             <p className="mt-3 text-right text-xs text-slate-500" role="status">
-              Loading location options…
+              Loading location optionsâ€¦
             </p>
           )}
         </div>

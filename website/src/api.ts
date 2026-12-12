@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { getPersistedAuthToken } from "./components/Auth/authStorage";
 
 export type ApiEnvironment =
@@ -45,9 +46,19 @@ function isPrivateLanHost(hostname: string): boolean {
   return false;
 }
 
-function isCapacitorNativePlatform(): boolean {
+export function isNativePlatform(): boolean {
   if (typeof window === "undefined") {
     return false;
+  }
+  try {
+    if (Capacitor.isNativePlatform()) {
+      return true;
+    }
+    if (Capacitor.getPlatform() !== "web") {
+      return true;
+    }
+  } catch {
+    // Fall through to the window-global / protocol heuristics below.
   }
   const capacitor = (
     window as unknown as {
@@ -59,6 +70,46 @@ function isCapacitorNativePlatform(): boolean {
     capacitor?.isNativePlatform?.() === true ||
     window.location.protocol === "capacitor:"
   );
+}
+
+function isCapacitorNativePlatform(): boolean {
+  return isNativePlatform();
+}
+
+export const BACKEND_NOT_REACHABLE_MESSAGE =
+  "Backend server not reachable — continue in Guest Mode or configure live API URL";
+
+export interface BackendConfigState {
+  isNative: boolean;
+  isReachableConfig: boolean;
+  baseUrl: string;
+  environment: ApiEnvironment;
+  configError: string | null;
+  userMessage: string | null;
+}
+
+/**
+ * Static (build-time URL) reachability check for the login UI.
+ * On native Android this reports "not reachable" when VITE_API_BASE_URL
+ * is unset, invalid, or points at localhost on a real device — the cases
+ * where Email OTP / username login can never succeed from the APK.
+ */
+export function getBackendConfigState(): BackendConfigState {
+  const { baseUrl, environment, configError } = resolveApiConfig();
+  const isNative = isNativePlatform();
+  const isReachableConfig = !configError && Boolean(baseUrl);
+  return {
+    isNative,
+    isReachableConfig,
+    baseUrl,
+    environment,
+    configError,
+    userMessage: isReachableConfig
+      ? null
+      : configError
+        ? `${BACKEND_NOT_REACHABLE_MESSAGE}. ${configError} You can continue in Guest Mode — core features stay available.`
+        : `${BACKEND_NOT_REACHABLE_MESSAGE}.`,
+  };
 }
 
 function isAndroidEmulatorAgent(): boolean {
@@ -109,7 +160,7 @@ export function resolveApiConfig(): ResolvedApiConfig {
           baseUrl: "",
           environment: "android-device",
           configError:
-            "Backend URL is configured as localhost, which points to this Android device rather than your computer. Set VITE_API_BASE_URL to your development machine's LAN IP (local testing) or an HTTPS API URL before building.",
+            "Backend URL is configured as localhost, which points to this Android device rather than your computer. Set VITE_API_BASE_URL to your development machine's LAN IP (local testing) or an HTTPS API URL before building. You can continue in Guest Mode meanwhile.",
         };
       }
 
@@ -146,7 +197,7 @@ export function resolveApiConfig(): ResolvedApiConfig {
       baseUrl: "",
       environment: "android-device",
       configError:
-        "No backend URL is configured for this Android device. Set VITE_API_BASE_URL to your computer's LAN IP (for local testing) or an HTTPS backend URL before building.",
+        "No backend URL is configured for this Android device. Set VITE_API_BASE_URL to your computer's LAN IP (for local testing) or an HTTPS backend URL before building. You can continue in Guest Mode meanwhile.",
     };
   }
 

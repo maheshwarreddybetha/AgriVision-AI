@@ -347,6 +347,7 @@ module.exports = function registerAuthRoutes(app) {
     }
   };
   [
+    "/api/auth/send-otp",
     "/api/auth/email-otp/request",
     "/api/auth/send-email-otp",
     "/api/send-email-otp",
@@ -374,6 +375,7 @@ module.exports = function registerAuthRoutes(app) {
     }
   };
   [
+    "/api/auth/verify-otp",
     "/api/auth/email-otp/verify",
     "/api/auth/verify-email-otp",
     "/api/verify-email-otp",
@@ -464,7 +466,11 @@ module.exports = function registerAuthRoutes(app) {
     "/api/auth/signup",
   ].forEach((route) => app.post(route, registerWithEmail));
 
-  app.post("/api/auth/firebase-session", async (req, res) => {
+  // Google Sign-In is Firebase-ID-token based in this codebase (there is
+  // no GOOGLE_CLIENT_ID env var): clients POST { idToken } here, exactly
+  // as they do to /api/auth/firebase-session. "/api/auth/google" is the
+  // conventional alias for native Google buttons.
+  const firebaseSessionHandler = async (req, res) => {
     let auth;
     try {
       auth = getFirebaseAuth();
@@ -485,7 +491,9 @@ module.exports = function registerAuthRoutes(app) {
       });
     }
 
-    const idToken = String(req.body?.idToken || "");
+    const idToken = String(
+      req.body?.idToken || req.body?.credential || req.body?.googleIdToken || ""
+    );
     if (!idToken || idToken.length > 12000) {
       return res.status(400).json({
         success: false,
@@ -645,13 +653,15 @@ module.exports = function registerAuthRoutes(app) {
           message: "Firebase sign-in expired. Please sign in again.",
         });
       }
-      console.error("Firebase farmer sign-in failed:", error.message);
+      console.error("Firebase/Google farmer sign-in failed:", error.message);
       return res.status(500).json({
         success: false,
         message: "Unable to complete sign-in right now.",
       });
     }
-  });
+  };
+
+  ["/api/auth/firebase-session", "/api/auth/google"].forEach((route) => app.post(route, firebaseSessionHandler));
 
   app.post("/api/auth/register", async (req, res) => {
     // Mobile OTP is mandatory. Registration stays disabled until a real

@@ -86,8 +86,11 @@ const allowedOrigins = new Set([
   "http://127.0.0.1:5174",
   "http://localhost:4173",
   "http://127.0.0.1:4173",
-  "capacitor://localhost",
+  // Native-shell origins (Capacitor Android serves the app from
+  // http://localhost with androidScheme:"http"; iOS/Ionic use these).
   "http://localhost",
+  "capacitor://localhost",
+  "ionic://localhost",
   "https://localhost",
   ...envAllowedOrigins,
 ]);

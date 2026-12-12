@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { apiFetch, buildApiUrl, formatBackendError } from "./api";
+import {
+  apiFetch,
+  buildApiUrl,
+  formatBackendError,
+  getBackendConfigState,
+} from "./api";
 import OnboardingWizard, {
   type OnboardingProfile,
 } from "./components/Auth/OnboardingWizard";
@@ -10391,7 +10396,30 @@ const renderWeatherPage = () => {
       alert("Unable to logout. Please try again.");
     }
   };
+  const backendState = getBackendConfigState();
+  const backendUnavailable =
+    backendState.isNative && !backendState.isReachableConfig;
+
+  const continueAsGuest = () => {
+    try {
+      localStorage.setItem("ayvam-guest-mode", "true");
+      localStorage.setItem("ayvam-onboarding-dismissed", "true");
+    } catch {
+      // Guest entry must never depend on storage availability.
+    }
+    setShowAuthModal(false);
+    setShowOnboarding(false);
+    setAuthError("");
+  };
+
   const handleLogin = async () => {
+    if (backendUnavailable) {
+      setAuthError(
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL."
+      );
+      return;
+    }
     setAuthError("");
 
     if (!authUsername.trim() || !authPassword) {
@@ -10438,7 +10466,8 @@ const renderWeatherPage = () => {
       console.error("Login error:", error);
 
       setAuthError(
-        "Unable to connect to AYVAM AI server."
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL. (Unable to connect to AYVAM AI server.)"
       );
     } finally {
       setAuthSubmitting(false);
@@ -11313,6 +11342,51 @@ const renderWeatherPage = () => {
         </div>
       )}
             {/* AYVAM AI Authentication Modal */}
+      {showAuthModal && backendUnavailable && (
+        <div
+          role="alert"
+          style={{
+            position: "fixed",
+            top: "12px",
+            left: "12px",
+            right: "12px",
+            zIndex: 3000,
+            background: "#fffbeb",
+            border: "1px solid #f59e0b",
+            color: "#92400e",
+            borderRadius: "12px",
+            padding: "12px 16px",
+            fontSize: "13px",
+            lineHeight: 1.5,
+            boxShadow: "0 12px 35px rgba(0,0,0,0.18)",
+          }}
+        >
+          <strong>
+            Backend server not reachable — continue in Guest Mode or
+            configure live API URL.
+          </strong>{" "}
+          {backendState.configError}
+          <button
+            type="button"
+            onClick={continueAsGuest}
+            style={{
+              display: "block",
+              width: "100%",
+              marginTop: "10px",
+              background: "#047857",
+              color: "#fff",
+              border: "none",
+              borderRadius: "10px",
+              padding: "10px 14px",
+              fontSize: "14px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Continue as Guest
+          </button>
+        </div>
+      )}
       {showAuthModal && !authLoading && (
         <div
           className="modal-overlay"
@@ -11581,6 +11655,7 @@ const renderWeatherPage = () => {
             setAuthError("");
             setShowAuthModal(true);
           }}
+          onContinueAsGuest={continueAsGuest}
           onDismiss={() => {
             localStorage.setItem("ayvam-onboarding-dismissed", "true");
             setShowOnboarding(false);
