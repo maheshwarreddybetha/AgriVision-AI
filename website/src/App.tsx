@@ -12,8 +12,11 @@ import OnboardingWizard, {
 import { useAuth } from "./components/Auth/authContext";
 import type { AuthFarmer } from "./components/Auth/authStorage";
 import {
+  getPhoneOtpSentNotice,
+  getPhoneOtpStrings,
   getWhatsAppOtpStrings,
   normalizePhoneNumber,
+  type PhoneOtpChannel,
 } from "./components/Auth/authValidation";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import LanguageSelectorModal from "./components/LanguageSelectorModal";
@@ -3737,15 +3740,21 @@ function AuthPhoneOtpStep(props: {
   setOtp: (value: string) => void;
   notice: string;
   submitting: boolean;
+  channel?: PhoneOtpChannel;
   strings: ReturnType<typeof getWhatsAppOtpStrings>;
   onResend: () => void;
   onVerify: () => void;
   onChangeNumber: () => void;
 }) {
+  const channel = props.channel || "whatsapp";
   return (
     <>
       <div className="form-group">
-        <label>Enter the 6-digit WhatsApp code</label>
+        <label>
+          {channel === "sms"
+            ? "Enter the 6-digit SMS code"
+            : "Enter the 6-digit WhatsApp code"}
+        </label>
         <input type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6} value={props.otp} onChange={(e) => props.setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} />
       </div>
       {props.notice && (
@@ -3923,6 +3932,9 @@ function App() {
 
   const [authPhoneOtpSent, setAuthPhoneOtpSent] =
     useState(false);
+
+  const [authPhoneOtpChannel, setAuthPhoneOtpChannel] =
+    useState<PhoneOtpChannel>("whatsapp");
 
   const [authPhoneNotice, setAuthPhoneNotice] =
     useState("");
@@ -10816,7 +10828,7 @@ const renderWeatherPage = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: normalizedPhone,
-          channel: "whatsapp",
+          channel: authPhoneOtpChannel,
           language,
         }),
       });
@@ -10824,9 +10836,14 @@ const renderWeatherPage = () => {
       if (!response.ok || !data.success) {
         setAuthError(
           data.message ||
-            "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+            (authPhoneOtpChannel === "sms"
+              ? "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode."
+              : "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.")
         );
         return;
+      }
+      if (data.channel === "sms" || data.channel === "whatsapp") {
+        setAuthPhoneOtpChannel(data.channel);
       }
       setAuthPhone(normalizedPhone);
       setAuthPhoneOtpSent(true);
@@ -10835,8 +10852,7 @@ const renderWeatherPage = () => {
       setAuthPhoneNotice(
         developmentCode
           ? `${data.message} Local development OTP: ${developmentCode}`
-          : data.message ||
-              getWhatsAppOtpStrings(language).sentNotice
+          : getPhoneOtpSentNotice(authPhoneOtpChannel, normalizedPhone)
       );
     } catch (error) {
       console.error("WhatsApp OTP request failed:", error);
@@ -10863,7 +10879,11 @@ const renderWeatherPage = () => {
       return;
     }
     if (!/^\d{6}$/.test(authPhoneOtp.trim())) {
-      setAuthError("Enter the 6-digit code sent to your WhatsApp.");
+      setAuthError(
+        authPhoneOtpChannel === "sms"
+          ? "Enter the 6-digit code sent via SMS."
+          : "Enter the 6-digit code sent to your WhatsApp."
+      );
       return;
     }
     setAuthError("");
@@ -10877,6 +10897,7 @@ const renderWeatherPage = () => {
           body: JSON.stringify({
             phone: normalizedPhone,
             code: authPhoneOtp.trim(),
+            channel: authPhoneOtpChannel,
           }),
         }
       );
@@ -10898,7 +10919,7 @@ const renderWeatherPage = () => {
         body: JSON.stringify({
           phone: normalizedPhone,
           verificationToken: verifyData.verificationToken,
-          channel: "whatsapp",
+          channel: authPhoneOtpChannel,
         }),
       });
       const loginData = await loginResponse.json();
@@ -11966,17 +11987,52 @@ const renderWeatherPage = () => {
                   </div>
                   <p style={{ display: "inline-flex", alignItems: "center", gap: "6px", borderRadius: "999px", background: "#ecfdf5", color: "#065f46", padding: "4px 10px", fontSize: "12px", fontWeight: 600, marginBottom: "10px" }}>
                     <span aria-hidden="true">💬</span>
-                    {getWhatsAppOtpStrings(language).badge}
+                    {getPhoneOtpStrings(language, authPhoneOtpChannel).badge}
                   </p>
-                  <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>{getWhatsAppOtpStrings(language).title}</h3>
-                  <p style={{ fontSize: "13px", color: "#4b5563", margin: "0 0 14px", lineHeight: 1.5 }}>{getWhatsAppOtpStrings(language).hint}</p>
+                  <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>{getPhoneOtpStrings(language, authPhoneOtpChannel).title}</h3>
+                  <p style={{ fontSize: "13px", color: "#4b5563", margin: "0 0 14px", lineHeight: 1.5 }}>{getPhoneOtpStrings(language, authPhoneOtpChannel).hint}</p>
+                  <div
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", borderRadius: "999px", border: "1px solid #d1d5db", background: "#f3f4f6", padding: "4px", marginBottom: "14px" }}
+                    role="group"
+                    aria-label="OTP delivery channel"
+                  >
+                    {([
+                      ["whatsapp", "WhatsApp OTP"],
+                      ["sms", "Normal SMS OTP"],
+                    ] as const).map(([channel, label]) => (
+                      <button
+                        key={channel}
+                        type="button"
+                        aria-pressed={authPhoneOtpChannel === channel}
+                        disabled={authPhoneOtpSent || authSubmitting}
+                        onClick={() => {
+                          setAuthPhoneOtpChannel(channel);
+                          setAuthError("");
+                          setAuthPhoneNotice("");
+                        }}
+                        style={{
+                          borderRadius: "999px",
+                          padding: "8px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          border: "none",
+                          cursor: authPhoneOtpSent ? "not-allowed" : "pointer",
+                          background: authPhoneOtpChannel === channel ? "#047857" : "transparent",
+                          color: authPhoneOtpChannel === channel ? "#fff" : "#374151",
+                          opacity: authPhoneOtpSent ? 0.5 : 1,
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="form-group">
                     <label>{getWhatsAppOtpStrings(language).tabLabel}</label>
                     <input type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 9876543210" value={authPhone} disabled={authPhoneOtpSent} onChange={(e) => setAuthPhone(e.target.value)} />
                   </div>
                   {!authPhoneOtpSent ? (
                     <button type="button" className="primary-button" disabled={authSubmitting} onClick={() => void handleSendWhatsAppOtp()} style={{ width: "100%" }}>
-                      {authSubmitting ? getWhatsAppOtpStrings(language).sending : getWhatsAppOtpStrings(language).sendButton}
+                      {authSubmitting ? getPhoneOtpStrings(language, authPhoneOtpChannel).sending : getPhoneOtpStrings(language, authPhoneOtpChannel).sendButton}
                     </button>
                   ) : (
                     <AuthPhoneOtpStep
@@ -11984,7 +12040,8 @@ const renderWeatherPage = () => {
                       setOtp={setAuthPhoneOtp}
                       notice={authPhoneNotice}
                       submitting={authSubmitting}
-                      strings={getWhatsAppOtpStrings(language)}
+                      channel={authPhoneOtpChannel}
+                      strings={getPhoneOtpStrings(language, authPhoneOtpChannel)}
                       onResend={() => void handleSendWhatsAppOtp()}
                       onVerify={() => void handleVerifyWhatsAppOtp()}
                       onChangeNumber={() => { setAuthPhoneOtpSent(false); setAuthPhoneOtp(""); setAuthPhoneNotice(""); setAuthError(""); }}

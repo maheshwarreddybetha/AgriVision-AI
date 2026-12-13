@@ -12,8 +12,10 @@
 //      (never in production).
 // If nothing is configured, throws WhatsAppOtpError with code
 // WHATSAPP_OTP_NOT_CONFIGURED and a user-friendly message pointing at
-// Email OTP / Guest Mode. For channel "sms" the same Twilio account is used
-// with TWILIO_SMS_FROM (or the legacy SMS_OTP_FROM_NUMBER setting).
+// Email OTP / Guest Mode. For channel "sms" (Normal SMS OTP) delivery uses
+// Fast2SMS (FAST2SMS_API_KEY) when configured, otherwise Twilio Programmable
+// SMS with TWILIO_SMS_FROM (or the legacy SMS_OTP_FROM_NUMBER setting), then
+// the console fallback for local testing.
 
 const { normalizePhoneNumber } = require("./authValidation");
 const { normalizeLanguageCode } = require("./languageRegistry");
@@ -23,7 +25,7 @@ const DEFAULT_TEMPLATE_NAME = "ayvam_otp_auth";
 const WHATSAPP_NOT_CONFIGURED_MESSAGE =
   "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.";
 const SMS_NOT_CONFIGURED_MESSAGE =
-  "SMS OTP is not configured yet. Please sign in with Email OTP or continue as Guest.";
+  "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode.";
 
 class WhatsAppOtpError extends Error {
   constructor(code, message) {
@@ -45,6 +47,33 @@ const OTP_TEXTS = {
 function createOtpText(language, otp) {
   const code = normalizeLanguageCode(language);
   return (OTP_TEXTS[code] || OTP_TEXTS.en)(otp);
+}
+
+/** Plain SMS body required for Normal SMS OTP (no WhatsApp `*bold*` markers). */
+function createSmsOtpText(otp) {
+  return `Your AYVAM AI verification code is ${otp}. Valid for 5 minutes.`;
+}
+
+function fast2SmsConfig(env) {
+  const apiKey = String(env.FAST2SMS_API_KEY || "").trim();
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    senderId: String(env.FAST2SMS_SENDER_ID || "").trim(),
+  };
+}
+
+function buildFast2SmsPayload({ phone, otp, senderId = "" }) {
+  const digits = String(normalizePhoneNumber(phone) || phone).replace(/\D/g, "");
+  const recipient = digits.startsWith("91") && digits.length > 10 ? digits.slice(2) : digits;
+  return {
+    route: "v3",
+    ...(senderId ? { sender_id: senderId } : {}),
+    message: createSmsOtpText(otp),
+    language: "english",
+    flash: 0,
+    numbers: recipient,
+  };
 }
 
 function isConsoleOtpEnabled(env) {
@@ -119,8 +148,59 @@ function buildTwilioForm({ phone, otp, language, from, whatsapp = true }) {
   return new URLSearchParams({
     To: whatsapp ? `whatsapp:${target}` : target,
     From: from,
-    Body: createOtpText(language, otp),
+    // Normal SMS OTP uses plain text; WhatsApp keeps the localized message.
+    Body: whatsapp ? createOtpText(language, otp) : createSmsOtpText(otp),
   });
+}
+
+// POSTs one Twilio Programmable SMS to
+// POST https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json
+// with From=TWILIO_SMS_FROM and To=<E.164> (no `whatsapp:` prefix).
+async function postTwilioSms(fetchImpl, { accountSid, authToken, from, phone, otp }) {
+  const e164 = normalizePhoneNumber(phone) || String(phone);
+  const form = new URLSearchParams({
+    To: e164,
+    From: from,
+    Body: createSmsOtpText(otp),
+  });
+  const auth = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`;
+  const response = await fetchImpl(
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: auth,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: form.toString(),
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  if (!response.ok) {
+    throw new WhatsAppOtpError(
+      "SMS_PROVIDER_ERROR",
+      `SMS provider rejected the message (HTTP ${response.status}).`
+    );
+  }
+  const result = await response.json().catch(() => null);
+  return result?.sid || null;
+}
+
+async function postFast2Sms(fetchImpl, { apiKey, senderId, phone, otp }) {
+  const response = await fetchImpl("https://api.fast2sms.com/dev/bulkV2", {
+    method: "POST",
+    headers: { authorization: apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify(buildFast2SmsPayload({ phone, otp, senderId })),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    throw new WhatsAppOtpError(
+      "SMS_PROVIDER_ERROR",
+      `SMS provider rejected the message (HTTP ${response.status}).`
+    );
+  }
+  const result = await response.json().catch(() => null);
+  return result?.request_id || null;
 }
 
 async function postJson(fetchImpl, url, payload, headers) {
@@ -192,10 +272,23 @@ function createWhatsAppOtpSender({
     return { mode: whatsapp ? "twilio-whatsapp" : "twilio-sms", messageId };
   }
 
+  async function sendViaFast2Sms(e164, otp) {
+    const config = fast2SmsConfig(env);
+    const messageId = await postFast2Sms(fetchImpl, {
+      apiKey: config.apiKey,
+      senderId: config.senderId,
+      phone: e164,
+      otp: String(otp),
+    });
+    return { mode: "fast2sms-sms", messageId };
+  }
+
   /** True when at least one real delivery provider is configured. */
   function isConfigured(channel = "whatsapp") {
     if (channel === "sms") {
-      return Boolean(twilioConfig(env) && smsFrom(env));
+      return Boolean(
+        fast2SmsConfig(env) || (twilioConfig(env) && smsFrom(env))
+      );
     }
     return Boolean(metaConfig(env) || (twilioConfig(env) && whatsappFrom(env)));
   }
@@ -238,9 +331,32 @@ function createWhatsAppOtpSender({
   async function sendSmsOtp({ phone, otp, language = "en" } = {}) {
     const e164 = normalizePhoneNumber(phone);
     assertSendable(e164, otp);
-    if (twilioConfig(env) && smsFrom(env)) {
-      return sendViaTwilio(e164, String(otp), language, { whatsapp: false });
+    let lastError = null;
+    // Fast2SMS / MSG91-style provider first when FAST2SMS_API_KEY is set.
+    if (fast2SmsConfig(env)) {
+      try {
+        return await sendViaFast2Sms(e164, String(otp));
+      } catch (error) {
+        lastError = error;
+      }
     }
+    // Twilio Programmable SMS (To = E.164 without the `whatsapp:` prefix).
+    if (twilioConfig(env) && smsFrom(env)) {
+      try {
+        const config = twilioConfig(env);
+        const messageId = await postTwilioSms(fetchImpl, {
+          accountSid: config.accountSid,
+          authToken: config.authToken,
+          from: smsFrom(env),
+          phone: e164,
+          otp: String(otp),
+        });
+        return { mode: "twilio-sms", messageId };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
     if (isConsoleOtpEnabled(env)) {
       logger.info(`[SMS OTP][console] to=***${e164.slice(-4)} otp=${otp} (ALLOW_CONSOLE_OTP)`);
       return { mode: "console", messageId: null };
@@ -263,9 +379,16 @@ module.exports = {
   SMS_NOT_CONFIGURED_MESSAGE,
   WhatsAppOtpError,
   createOtpText,
+  createSmsOtpText,
+  fast2SmsConfig,
+  buildFast2SmsPayload,
+  postTwilioSms,
+  postFast2Sms,
   isConsoleOtpEnabled,
   metaConfig,
   twilioConfig,
+  smsFrom,
+  whatsappFrom,
   buildMetaTemplatePayload,
   buildMetaTextPayload,
   buildTwilioForm,

@@ -130,6 +130,41 @@ export function getWhatsAppOtpStrings(language?: string | null) {
   return WHATSAPP_OTP_STRINGS[code] || WHATSAPP_OTP_STRINGS.en;
 }
 
+/** Mobile OTP delivery channel chosen in the login/registration toggle. */
+export type PhoneOtpChannel = "whatsapp" | "sms";
+
+/**
+ * Channel-aware strings for the Mobile Number panels. WhatsApp keeps the
+ * localized strings above; Normal SMS uses plain English copy (with the
+ * selected language's send/sending labels where available).
+ */
+export function getPhoneOtpStrings(
+  language?: string | null,
+  channel: PhoneOtpChannel = "whatsapp"
+) {
+  const base = getWhatsAppOtpStrings(language);
+  if (channel !== "sms") return { ...base, codeHint: base.sentNotice };
+  return {
+    ...base,
+    badge: "SMS OTP",
+    title: "Login with your mobile number",
+    hint: "We will send a 6-digit OTP via SMS to your mobile number. Please enter your 10-digit mobile number.",
+    sendButton: "Send OTP via SMS",
+    resendButton: "Resend SMS OTP",
+    sentNotice: "We sent a 6-digit OTP via SMS to your mobile",
+    codeHint: "We sent a 6-digit OTP via SMS to your mobile",
+  };
+}
+
+export function getPhoneOtpSentNotice(
+  channel: PhoneOtpChannel,
+  phone: string
+): string {
+  return channel === "sms"
+    ? `We sent a 6-digit OTP via SMS to your mobile (${phone})`
+    : `We sent a 6-digit OTP to your WhatsApp (${phone})`;
+}
+
 export function parseLocationHierarchy(value: unknown): FarmerLocation | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;

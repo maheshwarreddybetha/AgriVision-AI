@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getPhoneOtpSentNotice,
+  getPhoneOtpStrings,
   getWhatsAppOtpStrings,
   isValidPhoneNumber,
   isValidUsername,
@@ -30,6 +32,24 @@ test("WhatsApp OTP strings resolve core languages and fall back to English", () 
   assert.equal(getWhatsAppOtpStrings("hi-IN").tabLabel.length > 0, true);
   assert.equal(getWhatsAppOtpStrings("kn").sendButton, getWhatsAppOtpStrings("en").sendButton);
   assert.equal(getWhatsAppOtpStrings().badge, "WhatsApp OTP");
+});
+
+test("phone OTP strings switch badge, hint and button per channel", () => {
+  const whatsapp = getPhoneOtpStrings("en", "whatsapp");
+  assert.equal(whatsapp.badge, "WhatsApp OTP");
+  assert.equal(whatsapp.sendButton, "Send OTP via WhatsApp");
+  assert.match(whatsapp.hint, /WhatsApp/);
+
+  const sms = getPhoneOtpStrings("en", "sms");
+  assert.equal(sms.badge, "SMS OTP");
+  assert.equal(sms.sendButton, "Send OTP via SMS");
+  assert.equal(sms.resendButton, "Resend SMS OTP");
+  assert.match(sms.hint, /via SMS/);
+  assert.equal(sms.sentNotice, "We sent a 6-digit OTP via SMS to your mobile");
+  assert.equal(getPhoneOtpStrings("te", "sms").sendButton, "Send OTP via SMS");
+
+  assert.match(getPhoneOtpSentNotice("sms", "+919052709941"), /via SMS to your mobile/);
+  assert.match(getPhoneOtpSentNotice("whatsapp", "+919052709941"), /to your WhatsApp/);
 });
 
 test("username validation accepts only 3–24 lowercase letters, digits and underscores", () => {

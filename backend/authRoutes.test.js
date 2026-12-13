@@ -105,6 +105,7 @@ test("username availability supports the GET query route and legacy POST route",
   );
   assert.equal(status, 400);
   assert.equal(body.available, false);
+});
 
 test("unified request-otp route mounts whatsapp, sms and email channels", () => {
   const routes = registerRoutes();
@@ -253,4 +254,164 @@ test("phone OTP verify + phone-register trigger WhatsApp welcome note once, logi
   assert.equal(typeof loginHandler, "function");
 });
 
+test("request-otp returns a clear 503 when Normal SMS OTP is not configured", async () => {
+  const routes = registerRoutes();
+  const handler = routes.get("POST /api/auth/request-otp");
+  const result = await invoke(handler, {
+    body: { phone: "9052709941", channel: "sms", language: "en" },
+  });
+  assert.equal(result.status, 503);
+  assert.equal(result.body.success, false);
+  assert.equal(result.body.code, "SMS_OTP_NOT_CONFIGURED");
+  assert.equal(result.body.channel, "sms");
+  assert.equal(
+    result.body.message,
+    "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode."
+  );
+});
+
+test("request-otp defaults channel to whatsapp and returns ok/channel/expiresInSeconds", async (t) => {
+  process.env.ALLOW_CONSOLE_OTP = "true";
+  t.after(() => {
+    if (savedAllowConsoleOtp === undefined) delete process.env.ALLOW_CONSOLE_OTP;
+    else process.env.ALLOW_CONSOLE_OTP = savedAllowConsoleOtp;
+  });
+  const routes = registerRoutes();
+  const handler = routes.get("POST /api/auth/request-otp");
+  const result = await invoke(handler, {
+    body: { phone: "9876543220", language: "en" },
+    ip: "198.51.100.31",
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.channel, "whatsapp");
+  assert.equal(result.body.expiresInSeconds, 300);
+  assert.match(result.body.developmentCode || "", /^\d{6}$/);
+});
+
+test("request-otp with channel sms (console fallback) issues a verifiable SMS OTP", async (t) => {
+  process.env.ALLOW_CONSOLE_OTP = "true";
+  t.after(() => {
+    if (savedAllowConsoleOtp === undefined) delete process.env.ALLOW_CONSOLE_OTP;
+    else process.env.ALLOW_CONSOLE_OTP = savedAllowConsoleOtp;
+  });
+  const originalInfo = console.info;
+  const entries = [];
+  console.info = (...args) => entries.push(args.join(" "));
+  t.after(() => { console.info = originalInfo; });
+
+  const routes = registerRoutes();
+  const requestHandler = routes.get("POST /api/auth/request-otp");
+  const result = await invoke(requestHandler, {
+    body: { phone: "9052709941", channel: "sms", language: "en" },
+    ip: "198.51.100.32",
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.channel, "sms");
+  assert.equal(result.body.expiresInSeconds, 300);
+  assert.equal(result.body.phone, "+919052709941");
+  assert.match(result.body.message, /SMS/);
+  const code = result.body.developmentCode;
+  assert.match(code || "", /^\d{6}$/);
+  assert.match(entries.join("\n"), /\[SMS OTP\]/);
+
+  const verifyHandler = routes.get("POST /api/auth/phone-otp/verify");
+  const wrong = await invoke(verifyHandler, {
+    body: { phone: "+919052709941", code: "000000", channel: "sms" },
+  });
+  assert.equal(wrong.status, 400);
+
+  const verified = await invoke(verifyHandler, {
+    body: { phone: "919052709941", code, channel: "sms" },
+  });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.body.success, true);
+  assert.equal(verified.body.ok, true);
+  assert.equal(verified.body.channel, "sms");
+  assert.equal(typeof verified.body.verificationToken, "string");
+
+  const loginHandler = routes.get("POST /api/auth/login");
+  const login = await invoke(loginHandler, {
+    body: {
+      phone: "+919052709941",
+      channel: "sms",
+      verificationToken: verified.body.verificationToken,
+    },
+  });
+  assert.match(login.body.message || "", /No AYVAM account is linked/);
+});
+
+test("request-otp with channel sms sends via Twilio SMS (To +91..., From TWILIO_SMS_FROM)", async (t) => {
+  const saved = {};
+  for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_SMS_FROM", "FAST2SMS_API_KEY"]) {
+    saved[key] = process.env[key];
+    delete process.env[key];
+  }
+  const savedConsole = process.env.ALLOW_CONSOLE_OTP;
+  delete process.env.ALLOW_CONSOLE_OTP;
+  process.env.TWILIO_ACCOUNT_SID = "ACtest123";
+  process.env.TWILIO_AUTH_TOKEN = "auth-token";
+  process.env.TWILIO_SMS_FROM = "+14155238886";
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    return { ok: true, status: 201, async json() { return { sid: "SMroute1" }; } };
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const key of Object.keys(saved)) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    if (savedConsole === undefined) delete process.env.ALLOW_CONSOLE_OTP;
+    else process.env.ALLOW_CONSOLE_OTP = savedConsole;
+  });
+
+  // Re-require authRoutes so its sender picks up the Twilio env + fetch stub.
+  const authPath = require.resolve("./authRoutes");
+  const cached = require.cache[authPath];
+  delete require.cache[authPath];
+  let freshRegister;
+  try {
+    freshRegister = require("./authRoutes");
+    const routes = new Map();
+    freshRegister({
+      get: (path, handler) => routes.set(`GET ${path}`, handler),
+      post: (path, handler) => routes.set(`POST ${path}`, handler),
+      patch: (path, handler) => routes.set(`PATCH ${path}`, handler),
+    });
+    const result = await invoke(routes.get("POST /api/auth/request-otp"), {
+      body: { phone: "9052709941", channel: "sms", language: "en" },
+      ip: "198.51.100.33",
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.ok, true);
+    assert.equal(result.body.channel, "sms");
+    assert.equal(result.body.expiresInSeconds, 300);
+    assert.equal(calls.length, 1);
+    assert.equal(
+      calls[0].url,
+      "https://api.twilio.com/2010-04-01/Accounts/ACtest123/Messages.json"
+    );
+    const form = new URLSearchParams(calls[0].options.body);
+    assert.equal(form.get("To"), "+919052709941");
+    assert.equal(form.get("From"), "+14155238886");
+    assert.match(form.get("Body"), /^Your AYVAM AI verification code is \d{6}\. Valid for 5 minutes\.$/);
+
+    // The SMS-issued code verifies cleanly through the shared verify route.
+    const codeMatch = form.get("Body").match(/is (\d{6})/);
+    assert.ok(codeMatch, "Twilio Body carries the 6-digit code");
+    const verified = await invoke(routes.get("POST /api/auth/phone-otp/verify"), {
+      body: { phone: "+919052709941", code: codeMatch[1], channel: "sms" },
+    });
+    assert.equal(verified.status, 200);
+    assert.equal(verified.body.success, true);
+    assert.equal(typeof verified.body.verificationToken, "string");
+  } finally {
+    delete require.cache[authPath];
+    if (cached) require.cache[authPath] = cached;
+  }
 });

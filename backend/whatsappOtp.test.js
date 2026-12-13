@@ -5,10 +5,12 @@ const {
   isValidPhoneNumber,
 } = require("./authValidation");
 const {
+  buildFast2SmsPayload,
   buildMetaTemplatePayload,
   buildMetaTextPayload,
   buildTwilioForm,
   createOtpText,
+  createSmsOtpText,
   createWhatsAppOtpSender,
 } = require("./whatsappOtp");
 const { createPhoneOtpService } = require("./phoneOtp");
@@ -111,6 +113,7 @@ test("sendWhatsAppOtp prefers Meta Cloud API template delivery", async () => {
   assert.equal(body.type, "template");
   assert.equal(body.template.name, "ayvam_otp_auth");
   assert.equal(calls[0].options.headers.Authorization, "Bearer meta-token");
+});
 
 test("sendWhatsAppOtp sends Meta text when template mode is disabled", async () => {
   const { calls, fetchImpl } = fakeFetch({ messages: [{ id: "wamid.2" }] });
@@ -242,6 +245,149 @@ test("phone OTP service preserves not-configured delivery errors", async () => {
     assert.equal(error.code, "WHATSAPP_OTP_NOT_CONFIGURED");
     return true;
   });
+});
+
+test("SMS OTP text is the plain verification-code body", () => {
+  assert.equal(
+    createSmsOtpText("123456"),
+    "Your AYVAM AI verification code is 123456. Valid for 5 minutes."
+  );
+  const form = buildTwilioForm({
+    phone: "9052709941",
+    otp: "123456",
+    language: "en",
+    from: "+14155238886",
+    whatsapp: false,
+  });
+  assert.equal(form.get("To"), "+919052709941");
+  assert.equal(form.get("From"), "+14155238886");
+  assert.equal(form.get("Body"), "Your AYVAM AI verification code is 123456. Valid for 5 minutes.");
+});
+
+test("sendSmsOtp sends via Twilio Programmable SMS (E.164 To, TWILIO_SMS_FROM)", async () => {
+  const { calls, fetchImpl } = fakeFetch({ sid: "SMsms1" }, true, 201);
+  const sender = createWhatsAppOtpSender({
+    env: {
+      TWILIO_ACCOUNT_SID: "ACtest123",
+      TWILIO_AUTH_TOKEN: "auth-token",
+      TWILIO_SMS_FROM: "+14155238886",
+      NODE_ENV: "test",
+    },
+    fetchImpl,
+    logger: { info() {} },
+  });
+  assert.equal(sender.isConfigured("sms"), true);
+  const result = await sender.sendSmsOtp({ phone: "9052709941", otp: "123456", language: "en" });
+  assert.equal(result.mode, "twilio-sms");
+  assert.equal(result.messageId, "SMsms1");
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].url,
+    "https://api.twilio.com/2010-04-01/Accounts/ACtest123/Messages.json"
+  );
+  const form = new URLSearchParams(calls[0].options.body);
+  assert.equal(form.get("To"), "+919052709941");
+  assert.equal(form.get("From"), "+14155238886");
+  assert.equal(form.get("Body"), "Your AYVAM AI verification code is 123456. Valid for 5 minutes.");
+  assert.match(calls[0].options.headers.Authorization, /^Basic /);
+});
+
+test("sendSmsOtp uses Fast2SMS when FAST2SMS_API_KEY is configured", async () => {
+  const { calls, fetchImpl } = fakeFetch({ return: true, request_id: "f2s-1" });
+  const sender = createWhatsAppOtpSender({
+    env: {
+      FAST2SMS_API_KEY: "fast2sms-key",
+      FAST2SMS_SENDER_ID: "AYVAMAI",
+      TWILIO_ACCOUNT_SID: "ACtest123",
+      TWILIO_AUTH_TOKEN: "auth-token",
+      TWILIO_SMS_FROM: "+14155238886",
+      NODE_ENV: "test",
+    },
+    fetchImpl,
+    logger: { info() {} },
+  });
+  assert.equal(sender.isConfigured("sms"), true);
+  const result = await sender.sendSmsOtp({ phone: "+919052709941", otp: "654321", language: "en" });
+  assert.equal(result.mode, "fast2sms-sms");
+  assert.equal(result.messageId, "f2s-1");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /api\.fast2sms\.com/);
+  assert.equal(calls[0].options.headers.authorization, "fast2sms-key");
+  const payload = JSON.parse(calls[0].options.body);
+  assert.equal(payload.numbers, "9052709941");
+  assert.equal(payload.sender_id, "AYVAMAI");
+  assert.equal(payload.message, "Your AYVAM AI verification code is 654321. Valid for 5 minutes.");
+  assert.equal(buildFast2SmsPayload({ phone: "+919052709941", otp: "654321" }).numbers, "9052709941");
+
+test("sendSmsOtp returns the spec 503 message when SMS is unconfigured", async () => {
+  const sender = createWhatsAppOtpSender({
+    env: { NODE_ENV: "test" },
+    fetchImpl: async () => { throw new Error("must not be called"); },
+    logger: { info() {} },
+  });
+  assert.equal(sender.isConfigured("sms"), false);
+  await assert.rejects(
+    sender.sendSmsOtp({ phone: "9052709941", otp: "123456" }),
+    (error) => {
+      assert.equal(error.code, "SMS_OTP_NOT_CONFIGURED");
+      assert.equal(
+        error.message,
+        "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode."
+      );
+      return true;
+    }
+  );
+});
+
+test("sendSmsOtp falls back to console only with ALLOW_CONSOLE_OTP (non-production)", async () => {
+  const entries = [];
+  const sender = createWhatsAppOtpSender({
+    env: { NODE_ENV: "development", ALLOW_CONSOLE_OTP: "true" },
+    fetchImpl: async () => { throw new Error("must not be called"); },
+    logger: { info: (message) => entries.push(message) },
+  });
+  const result = await sender.sendSmsOtp({ phone: "9052709941", otp: "123456" });
+  assert.equal(result.mode, "console");
+  assert.match(entries.join("\n"), /123456/);
+
+  const prodSender = createWhatsAppOtpSender({
+    env: { NODE_ENV: "production", ALLOW_CONSOLE_OTP: "true" },
+    fetchImpl: async () => { throw new Error("must not be called"); },
+    logger: { info() {} },
+  });
+  await assert.rejects(prodSender.sendSmsOtp({ phone: "9052709941", otp: "123456" }), /Normal SMS OTP is not configured/);
+});
+
+test("SMS phone OTP service verifies cleanly end-to-end (request -> verify -> ticket)", async () => {
+  const deliveries = [];
+  const sender = createWhatsAppOtpSender({
+    env: {
+      TWILIO_ACCOUNT_SID: "ACtest123",
+      TWILIO_AUTH_TOKEN: "auth-token",
+      TWILIO_SMS_FROM: "+14155238886",
+      NODE_ENV: "test",
+    },
+    fetchImpl: async (url, options) => {
+      deliveries.push({ url: String(url), options });
+      return { ok: true, status: 201, async json() { return { sid: "SMsvc1" }; } };
+    },
+    logger: { info() {} },
+  });
+  const service = createPhoneOtpService({
+    generateCode: () => "123456",
+    deliver: async (phone, code, language) => {
+      await sender.sendSmsOtp({ phone, otp: code, language });
+    },
+  });
+  await service.request("+919052709941", "127.0.0.1", "en");
+  assert.equal(deliveries.length, 1);
+  const form = new URLSearchParams(deliveries[0].options.body);
+  assert.equal(form.get("To"), "+919052709941");
+  assert.equal(form.get("From"), "+14155238886");
+  const ticket = service.verify("+919052709941", "123456");
+  assert.equal(typeof ticket, "string");
+  assert.equal(service.consumeTicket(ticket, "+919052709941"), true);
+  assert.equal(service.consumeTicket(ticket, "+919052709941"), false);
 });
 
 });

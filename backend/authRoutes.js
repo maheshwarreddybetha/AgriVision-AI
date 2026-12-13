@@ -361,8 +361,11 @@ module.exports = function registerAuthRoutes(app) {
   }
 
   // Unified OTP request: { phone, channel: "whatsapp" | "sms" | "email", email, language }
+  // `channel` is optional and defaults to "whatsapp" (see phoneOtp CODE_TTL).
+  const OTP_EXPIRES_IN_SECONDS = 5 * 60;
   const requestOtp = async (req, res) => {
-    const channel = String(req.body?.channel || "").trim().toLowerCase();
+    const rawChannel = String(req.body?.channel || "").trim().toLowerCase();
+    const channel = rawChannel || "whatsapp";
     const language = String(req.body?.language || "en").slice(0, 12);
     if (channel === "email") {
       req.body = { ...(req.body || {}), email: req.body?.email || "" };
@@ -386,10 +389,12 @@ module.exports = function registerAuthRoutes(app) {
     if (!isPhoneChannelConfigured(channel)) {
       return res.status(503).json({
         success: false,
+        ok: false,
         code: channel === "sms" ? "SMS_OTP_NOT_CONFIGURED" : "WHATSAPP_OTP_NOT_CONFIGURED",
+        channel,
         message:
           channel === "sms"
-            ? "SMS OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+            ? "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode."
             : "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.",
       });
     }
@@ -401,7 +406,9 @@ module.exports = function registerAuthRoutes(app) {
       );
       return res.json({
         success: true,
+        ok: true,
         channel,
+        expiresInSeconds: OTP_EXPIRES_IN_SECONDS,
         phone,
         message:
           channel === "sms"
@@ -420,22 +427,21 @@ module.exports = function registerAuthRoutes(app) {
     "/api/send-phone-otp",
   ].forEach((route) => app.post(route, requestOtp));
 
-  // Phone OTP verification (WhatsApp or SMS challenge).
+  // Phone OTP verification (WhatsApp or SMS challenge). Codes issued on
+  // either channel verify cleanly; the automatic localized WhatsApp Welcome
+  // Note still fires on success regardless of the OTP channel.
   const verifyPhoneOtp = (req, res) => {
     const phone = normalizePhoneNumber(req.body?.phone || req.body?.mobile);
     const code = String(req.body?.code || req.body?.otp || "").trim();
     if (!phone) {
       return res.status(400).json({
         success: false,
+        ok: false,
         code: "INVALID_PHONE",
         message: "Enter a valid mobile number, such as +91 9876543210.",
       });
     }
-    try {
-      const verificationToken = phoneOtpService.verify(phone, code);
-      if (smsOtpService) {
-        // Tickets live per-service; also accept the SMS service's ticket.
-      }
+    const finishVerify = (verificationToken, channel) => {
       const existing = db.prepare("SELECT name, language FROM farmers WHERE mobile = ?").get(phone);
       triggerWelcomeNote({
         phone,
@@ -443,26 +449,30 @@ module.exports = function registerAuthRoutes(app) {
         language: req.body?.language || existing?.language || "en",
         isNewUser: !existing,
       });
-      return res.json({ success: true, verificationToken, phone });
-    } catch (whatsappError) {
+      return res.json({ success: true, ok: true, verificationToken, phone, channel });
+    };
+    // Prefer the channel the caller says issued the code, then fall back to
+    // the other service so either channel's code verifies.
+    const requested = String(req.body?.channel || "").trim().toLowerCase();
+    const ordered = requested === "sms"
+      ? [["sms", smsOtpService], ["whatsapp", phoneOtpService]]
+      : requested === "whatsapp"
+        ? [["whatsapp", phoneOtpService], ["sms", smsOtpService]]
+        : [["whatsapp", phoneOtpService], ["sms", smsOtpService]];
+    let firstError = null;
+    for (const [channel, service] of ordered) {
       try {
-        const verificationToken = smsOtpService.verify(phone, code);
-        const existing = db.prepare("SELECT name, language FROM farmers WHERE mobile = ?").get(phone);
-        triggerWelcomeNote({
-          phone,
-          name: req.body?.name || existing?.name,
-          language: req.body?.language || existing?.language || "en",
-          isNewUser: !existing,
-        });
-        return res.json({ success: true, verificationToken, phone });
-      } catch {
-        return res.status(400).json({
-          success: false,
-          code: whatsappError.code || "OTP_INVALID",
-          message: whatsappError.message || "Unable to verify this code.",
-        });
+        return finishVerify(service.verify(phone, code), channel);
+      } catch (error) {
+        if (!firstError) firstError = error;
       }
     }
+    return res.status(400).json({
+      success: false,
+      ok: false,
+      code: firstError?.code || "OTP_INVALID",
+      message: firstError?.message || "Unable to verify this code.",
+    });
   };
   [
     "/api/auth/phone-otp/verify",

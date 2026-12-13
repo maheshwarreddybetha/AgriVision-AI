@@ -14,10 +14,13 @@ function authLabel(language: string, key: string, fallback: string): string {
   return getLocalizedString(language, `auth.${key}`) || fallback;
 }
 import {
+  getPhoneOtpSentNotice,
+  getPhoneOtpStrings,
   getWhatsAppOtpStrings,
   isValidUsername,
   normalizePhoneNumber,
   onboardingLanguages,
+  type PhoneOtpChannel,
 } from "./authValidation";
 
 export type OnboardingLanguage = {
@@ -132,6 +135,8 @@ export default function OnboardingWizard({
     useState<ProfileSection>("identity");
   const [language, setLanguage] = useState(initialLanguage);
   const [phone, setPhone] = useState("");
+  const [phoneOtpChannel, setPhoneOtpChannel] =
+    useState<PhoneOtpChannel>("whatsapp");
   const [otp, setOtp] = useState("");
   const [phoneOtpSent, setPhoneOtpSent] = useState(false);
   const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
@@ -383,7 +388,7 @@ export default function OnboardingWizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: normalizedPhone,
-          channel: "whatsapp",
+          channel: phoneOtpChannel,
           language,
         }),
       });
@@ -391,8 +396,13 @@ export default function OnboardingWizard({
       if (!response.ok || !data.success) {
         throw new Error(
           data.message ||
-            "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+            (phoneOtpChannel === "sms"
+              ? "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode."
+              : "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.")
         );
+      }
+      if (data.channel === "sms" || data.channel === "whatsapp") {
+        setPhoneOtpChannel(data.channel);
       }
       setPhone(normalizedPhone);
       setPhoneOtpSent(true);
@@ -404,14 +414,15 @@ export default function OnboardingWizard({
       setNotice(
         developmentCode
           ? `${data.message} Local development OTP: ${developmentCode}`
-          : data.message ||
-              getWhatsAppOtpStrings(language).sentNotice
+          : getPhoneOtpSentNotice(phoneOtpChannel, normalizedPhone)
       );
     } catch (authError) {
       setError(
         authError instanceof Error
           ? authError.message
-          : "Unable to send the WhatsApp OTP. Please try again."
+          : phoneOtpChannel === "sms"
+            ? "Unable to send the SMS OTP. Please try again."
+            : "Unable to send the WhatsApp OTP. Please try again."
       );
     } finally {
       setIsSendingOtp(false);
@@ -420,7 +431,11 @@ export default function OnboardingWizard({
 
   const verifyPhoneOtp = async () => {
     if (!/^\d{6}$/.test(otp.trim())) {
-      setError("Enter the 6-digit code sent to your WhatsApp.");
+      setError(
+        phoneOtpChannel === "sms"
+          ? "Enter the 6-digit code sent via SMS."
+          : "Enter the 6-digit code sent to your WhatsApp."
+      );
       return;
     }
     const normalizedPhone = normalizePhoneNumber(phone);
@@ -434,11 +449,20 @@ export default function OnboardingWizard({
       const response = await apiFetch(buildApiUrl("/api/auth/phone-otp/verify"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: normalizedPhone, code: otp.trim() }),
+        body: JSON.stringify({
+          phone: normalizedPhone,
+          code: otp.trim(),
+          channel: phoneOtpChannel,
+        }),
       });
       const data = await response.json();
       if (!response.ok || !data.success || !data.verificationToken) {
-        throw new Error(data.message || "WhatsApp OTP verification failed.");
+        throw new Error(
+          data.message ||
+            (phoneOtpChannel === "sms"
+              ? "SMS OTP verification failed."
+              : "WhatsApp OTP verification failed.")
+        );
       }
       if (authIntent === "signin") {
         const loginResponse = await apiFetch(buildApiUrl("/api/auth/login"), {
@@ -448,12 +472,15 @@ export default function OnboardingWizard({
           body: JSON.stringify({
             phone: normalizedPhone,
             verificationToken: data.verificationToken,
-            channel: "whatsapp",
+            channel: phoneOtpChannel,
           }),
         });
         const loginData = await loginResponse.json();
         if (!loginResponse.ok || !loginData.success || !loginData.farmer) {
-          throw new Error(loginData.message || "WhatsApp sign-in failed.");
+          throw new Error(
+            loginData.message ||
+              (phoneOtpChannel === "sms" ? "SMS sign-in failed." : "WhatsApp sign-in failed.")
+          );
         }
         finishSignIn(loginData);
       } else {
@@ -471,7 +498,9 @@ export default function OnboardingWizard({
       setError(
         authError instanceof Error
           ? authError.message
-          : "WhatsApp OTP verification failed."
+          : phoneOtpChannel === "sms"
+            ? "SMS OTP verification failed."
+            : "WhatsApp OTP verification failed."
       );
     } finally {
       setIsSubmitting(false);
@@ -981,15 +1010,50 @@ export default function OnboardingWizard({
               >
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
                   <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
-                    <span aria-hidden="true">💬</span>
-                    {authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
+                    <span aria-hidden="true">{phoneOtpChannel === "sms" ? "💬" : "💬"}</span>
+                    {phoneOtpChannel === "sms"
+                      ? getPhoneOtpStrings(language, "sms").badge
+                      : authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
                   </p>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    {authLabel(language, "whatsappOtpTitle", getWhatsAppOtpStrings(language).title)}
+                    {phoneOtpChannel === "sms"
+                      ? getPhoneOtpStrings(language, "sms").title
+                      : authLabel(language, "whatsappOtpTitle", getWhatsAppOtpStrings(language).title)}
                   </h2>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                    {authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
+                    {phoneOtpChannel === "sms"
+                      ? getPhoneOtpStrings(language, "sms").hint
+                      : authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
                   </p>
+                  <div
+                    className="mt-4 grid grid-cols-2 gap-1 rounded-full border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800"
+                    role="group"
+                    aria-label="OTP delivery channel"
+                  >
+                    {([
+                      ["whatsapp", "WhatsApp OTP"],
+                      ["sms", "Normal SMS OTP"],
+                    ] as const).map(([channel, label]) => (
+                      <button
+                        key={channel}
+                        type="button"
+                        aria-pressed={phoneOtpChannel === channel}
+                        disabled={phoneOtpSent}
+                        onClick={() => {
+                          setPhoneOtpChannel(channel);
+                          setError("");
+                          setNotice("");
+                        }}
+                        className={`rounded-full px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          phoneOtpChannel === channel
+                            ? "bg-emerald-700 text-white shadow-sm"
+                            : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                   <label
                     htmlFor="ayvam-onboarding-phone"
                     className="mb-2 mt-4 block text-sm font-semibold text-slate-800 dark:text-slate-100"
@@ -1018,7 +1082,9 @@ export default function OnboardingWizard({
                   >
                     {isSendingOtp
                       ? "Sending codeâ€¦"
-                      : authLabel(language, "whatsappOtpSend", getWhatsAppOtpStrings(language).sendButton)}
+                      : phoneOtpChannel === "sms"
+                        ? getPhoneOtpStrings(language, "sms").sendButton
+                        : authLabel(language, "whatsappOtpSend", getWhatsAppOtpStrings(language).sendButton)}
                   </button>
                   {phoneOtpSent && (
                     <button
@@ -1041,7 +1107,9 @@ export default function OnboardingWizard({
                 className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400"
                 hidden={authMethod !== "phone"}
               >
-                {authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
+                {phoneOtpChannel === "sms"
+                  ? getPhoneOtpStrings(language, "sms").hint
+                  : authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
               </p>
               {authMethod === "google" && (
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center dark:border-slate-700 dark:bg-slate-900">
@@ -1151,12 +1219,16 @@ export default function OnboardingWizard({
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
                 {authMethod === "email"
                   ? `We sent a verification code to ${email}.`
-                  : `We sent a verification code to ${phone}.`}
+                  : phoneOtpChannel === "sms"
+                    ? `We sent a 6-digit OTP via SMS to your mobile (${phone}).`
+                    : `We sent a 6-digit OTP to your WhatsApp (${phone}).`}
               </p>
               {authMethod === "phone" && (
                 <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
                   <span aria-hidden="true">💬</span>
-                  {authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
+                  {phoneOtpChannel === "sms"
+                    ? getPhoneOtpStrings(language, "sms").badge
+                    : authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
                 </p>
               )}
               <div className="mt-7">
