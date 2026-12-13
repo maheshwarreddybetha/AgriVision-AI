@@ -1,5 +1,41 @@
-// Crop AI localization (en/te/hi/ta). English strings in cropData.js are keys;
-// unknown values pass through unchanged.
+// Crop AI localization (en/te/hi/ta hand-written; the other 19 Scheduled
+// Languages are overlaid from the generated bundles in
+// website/src/i18n/generatedLocales.ts at runtime — see loadGeneratedBundles).
+// English strings in cropData.js are keys; unknown values pass through unchanged.
+const fs = require("node:fs");
+const path = require("node:path");
+
+let GENERATED_BUNDLES = {};
+function loadGeneratedBundles() {
+  try {
+    const file = path.join(
+      __dirname,
+      "..",
+      "website",
+      "src",
+      "i18n",
+      "generatedLocales.ts"
+    );
+    const text = fs.readFileSync(file, "utf8");
+    const start = text.indexOf("{\n");
+    const end = text.lastIndexOf("\n};");
+    if (start < 0 || end <= start) return {};
+    // end points at the "\n" before the root "}"; +2 includes that "}".
+    return JSON.parse(text.slice(start, end + 2));
+  } catch {
+    return {};
+  }
+}
+GENERATED_BUNDLES = loadGeneratedBundles();
+
+const rawLanguageCode = (language) =>
+  String(language || "en").trim().toLowerCase().split("-")[0];
+const bundleFor = (language) => GENERATED_BUNDLES[rawLanguageCode(language)] || null;
+const generatedDictSection = (language, section) => {
+  const bundle = bundleFor(language);
+  const gen = bundle && bundle.cropDicts ? bundle.cropDicts[section] : undefined;
+  return gen && typeof gen === "object" && !Array.isArray(gen) ? gen : null;
+};
 function normalizeCropLanguage(language) {
   const v = String(language || "en").trim().toLowerCase().split("-")[0];
   return v === "te" || v === "hi" || v === "ta" ? v : "en";
@@ -39,8 +75,29 @@ const CATEGORY_NAMES = {
   hi: { Cereal: "अनाज", "Commercial Crop": "व्यावसायिक फसल", Fodder: "चारा", Fruit: "फल", Millet: "बाजरा वर्ग", Oilseed: "तिलहन", Pulse: "दलहन", "Pulse / Vegetable": "दलहन / सब्ज़ी", Spice: "मसाला", "Tuber Crop": "कंद फसल", Vegetable: "सब्ज़ी", "Vegetable / Tree Crop": "सब्ज़ी / वृक्ष फसल" },
   ta: { Cereal: "தானியம்", "Commercial Crop": "வணிகப் பயிர்", Fodder: "தீவனம்", Fruit: "பழம்", Millet: "சிறுதானியம்", Oilseed: "எண்ணெய் வித்து", Pulse: "பயறு வகை", "Pulse / Vegetable": "பயறு / காய்கறி", Spice: "வாசனைப் பொருள்", "Tuber Crop": "கிழங்குப் பயிர்", Vegetable: "காய்கறி", "Vegetable / Tree Crop": "காய்கறி / மரப் பயிர்" },
 };
+const DICT_SECTIONS = new WeakMap();
+DICT_SECTIONS.set(CROP_NAMES, "names");
+DICT_SECTIONS.set(SOIL_NAMES, "soils");
+DICT_SECTIONS.set(SEASON_NAMES, "seasons");
+DICT_SECTIONS.set(WATER_CLASS_NAMES, "waterClasses");
+DICT_SECTIONS.set(DISEASE_NAMES, "diseases");
+DICT_SECTIONS.set(PEST_NAMES, "pests");
+DICT_SECTIONS.set(CATEGORY_NAMES, "categories");
+
 const dictFor = (table, language, value) => {
   if (!value) return value;
+  const section = DICT_SECTIONS.get(table);
+  if (section) {
+    const gen = generatedDictSection(language, section);
+    if (
+      gen &&
+      Object.prototype.hasOwnProperty.call(gen, value) &&
+      typeof gen[value] === "string" &&
+      gen[value].trim() !== ""
+    ) {
+      return gen[value];
+    }
+  }
   const d = table[language];
   return d && Object.prototype.hasOwnProperty.call(d, value) ? d[value] : value;
 };
@@ -242,11 +299,36 @@ const REASON_KEYS = {
   "The crop does not match the selected crop category.": "categoryMismatch",
   "Soil NPK information was supplied for farm planning.": "npkSupplied",
 };
+function generatedReasons(language) {
+  const bundle = bundleFor(language);
+  const gen = bundle && bundle.cropAiReasons;
+  return gen && typeof gen === "object"
+    ? gen
+    : REASON_TEMPLATES[rawLanguageCode(language)] || REASON_TEMPLATES.en;
+}
+function generatedWaterImpacts(language) {
+  const bundle = bundleFor(language);
+  const gen = bundle && bundle.cropAiWaterImpacts;
+  return gen && typeof gen === "object"
+    ? gen
+    : WATER_IMPACT_TEMPLATES[rawLanguageCode(language)] ||
+      WATER_IMPACT_TEMPLATES.en;
+}
+function generatedNextSteps(language) {
+  const bundle = bundleFor(language);
+  const gen = bundle && bundle.cropAiNextSteps;
+  if (Array.isArray(gen) && gen.length === NEXT_STEPS.en.length) return gen;
+  return NEXT_STEPS[rawLanguageCode(language)] || NEXT_STEPS.en;
+}
 function localizeReasonSentence(sentence, language) {
   if (language === "en" || !sentence) return sentence;
-  const tpl = REASON_TEMPLATES[language];
+  const tpl = generatedReasons(language);
   const rain = String(sentence).match(/^Today's rain probability is (-?\d+(?:\.\d+)?)%\.$/);
-  if (rain && tpl && tpl.rainProbability) return tpl.rainProbability(rain[1]);
+  if (rain && tpl && tpl.rainProbability) {
+    return typeof tpl.rainProbability === "function"
+      ? tpl.rainProbability(rain[1])
+      : String(tpl.rainProbability).replace(/\{0\}/g, rain[1]);
+  }
   const key = REASON_KEYS[sentence];
   const value = key && tpl ? tpl[key] : undefined;
   return typeof value === "string" ? value : sentence;
@@ -274,7 +356,8 @@ const WATER_IMPACT_KEYS = {
 function localizeWaterImpact(text, language) {
   if (language === "en" || !text) return text;
   const key = WATER_IMPACT_KEYS[text];
-  const value = key ? WATER_IMPACT_TEMPLATES[language] && WATER_IMPACT_TEMPLATES[language][key] : undefined;
+  const templates = generatedWaterImpacts(language);
+  const value = key ? templates && templates[key] : undefined;
   return value || text;
 }
 const NEXT_STEPS = {
@@ -309,16 +392,28 @@ const NEXT_STEPS = {
 };
 function localizeNextSteps(steps, language) {
   if (language === "en" || !Array.isArray(steps)) return steps;
+  const localized = generatedNextSteps(language);
   return steps.map((s) => {
     const i = NEXT_STEPS.en.indexOf(String(s));
-    return i >= 0 ? NEXT_STEPS[language][i] : s;
+    return i >= 0 ? localized[i] || s : s;
   });
 }
 function localizeDurationText(text, language) {
   if (language === "en" || !text) return text;
-  const months = { te: "నెలలు", hi: "महीने", ta: "மாதங்கள்" }[language];
-  const years = { te: "సంవత్సరాలు", hi: "वर्ष", ta: "ஆண்டுகள்" }[language];
-  const days = { te: "రోజులు", hi: "दिन", ta: "நாட்கள்" }[language];
+  const bundle = bundleFor(language);
+  const genUnits = bundle && bundle.cropAiDurationUnits;
+  const months =
+    (genUnits && genUnits.months) ||
+    { te: "నెలలు", hi: "महीने", ta: "மாதங்கள்" }[language] ||
+    "months";
+  const years =
+    (genUnits && genUnits.years) ||
+    { te: "సంవత్సరాలు", hi: "वर्ष", ta: "ஆண்டுகள்" }[language] ||
+    "years";
+  const days =
+    (genUnits && genUnits.days) ||
+    { te: "రోజులు", hi: "दिन", ta: "நாட்கள்" }[language] ||
+    "days";
   let out = String(text);
   if (language === "te") {
     out = out
@@ -514,17 +609,43 @@ function localizeIrrigationText(text, language) {
   return out;
 }
 const listOf = (items, pick) => (items || []).map(pick).join(", ");
-function localizeRecommendation(item, crop, language) {
+
+function templatedAdvice(language) {
+  const bundle = bundleFor(language);
+  const genBundle = bundle && bundle.cropAiAdvice;
+  const base = ADVICE_TEMPLATES.en;
+  if (!genBundle) return base;
+  const out = { ...base };
+  for (const [key, val] of Object.entries(genBundle)) {
+    if (typeof val === "string" && val.trim() !== "") {
+      out[key] =
+        typeof base[key] === "function"
+          ? (...args) => val.replace(/\{0\}/g, String(args[0] ?? ""))
+          : val;
+    }
+  }
+  return out;
+}
+
+function adviceFor(language) {
   const code = normalizeCropLanguage(language);
-  const t = ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
-  const localizedCrop = localizeCropName(crop, code);
-  const reasons = localizeReasons(item.reasons, code);
+  return bundleFor(language) && code === "en"
+    ? templatedAdvice(language)
+    : ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
+}
+
+function localizeRecommendation(item, crop, language) {
+  const raw = rawLanguageCode(language);
+  const code = normalizeCropLanguage(language);
+  const t = adviceFor(language);
+  const localizedCrop = localizeCropName(crop, raw);
+  const reasons = localizeReasons(item.reasons, raw);
   const reason = reasons.length > 0 ? reasons.slice(0, 5).join(" ") : t.reasonFallback;
   const soilFit = Array.isArray(crop.suitableSoil)
-    ? t.suitableSoils(listOf(crop.suitableSoil, (s) => dictFor(SOIL_NAMES, code, s)))
+    ? t.suitableSoils(listOf(crop.suitableSoil, (s) => dictFor(SOIL_NAMES, raw, s)))
     : t.soilInfoUnavailable;
   const seasonFit = Array.isArray(crop.seasons)
-    ? t.suitableSeasons(listOf(crop.seasons, (s) => dictFor(SEASON_NAMES, code, s)))
+    ? t.suitableSeasons(listOf(crop.seasons, (s) => dictFor(SEASON_NAMES, raw, s)))
     : t.seasonInfoUnavailable;
   const w = item.weatherValues || {};
   let weatherFit;
@@ -534,13 +655,13 @@ function localizeRecommendation(item, crop, language) {
     weatherFit = t.currentTempUnavailable;
   }
   const waterFit = crop.waterRequirement
-    ? dictFor(WATER_CLASS_NAMES, code, crop.waterRequirement)
+    ? dictFor(WATER_CLASS_NAMES, raw, crop.waterRequirement)
     : t.waterInfoUnavailable;
-  const duration = crop.growthDuration ? localizeDurationText(crop.growthDuration, code) : t.notSpecified;
-  const irrigation = crop.irrigation ? localizeIrrigationText(crop.irrigation, code) : t.followCropIrrigation;
+  const duration = crop.growthDuration ? localizeDurationText(crop.growthDuration, raw) : t.notSpecified;
+  const irrigation = crop.irrigation ? localizeIrrigationText(crop.irrigation, raw) : t.followCropIrrigation;
   const mainRisks = [
-    ...((crop.majorDiseases || []).slice(0, 3).map((d) => dictFor(DISEASE_NAMES, code, d))),
-    ...((crop.majorPests || []).slice(0, 2).map((p) => dictFor(PEST_NAMES, code, p))),
+    ...((crop.majorDiseases || []).slice(0, 3).map((d) => dictFor(DISEASE_NAMES, raw, d))),
+    ...((crop.majorPests || []).slice(0, 2).map((p) => dictFor(PEST_NAMES, raw, p))),
   ];
   return {
     rank: item.rank,
@@ -549,7 +670,7 @@ function localizeRecommendation(item, crop, language) {
     scientificName: crop.scientificName,
     suitabilityScore: item.score,
     waterRequirementClass: item.waterClass,
-    waterImpact: localizeWaterImpact(item.waterImpact, code),
+    waterImpact: localizeWaterImpact(item.waterImpact, raw),
     scoreBreakdown: item.scoreBreakdown,
     reason,
     soilFit,
@@ -559,12 +680,11 @@ function localizeRecommendation(item, crop, language) {
     duration,
     irrigation,
     mainRisks,
-    nextSteps: localizeNextSteps(item.nextSteps, code),
+    nextSteps: localizeNextSteps(item.nextSteps, raw),
   };
 }
 function localizeAdvice(opts, language) {
-  const code = normalizeCropLanguage(language);
-  const t = ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
+  const t = adviceFor(language);
   return {
     overallAdvice: opts.hasRecommendations ? t.overallTop(opts.topCropName) : t.overallNone,
     scoringModel: t.scoringModel,
@@ -573,12 +693,12 @@ function localizeAdvice(opts, language) {
     importantNote: t.importantNote,
   };
 }
-const localizeCropCategory = (v, l) => dictFor(CATEGORY_NAMES, normalizeCropLanguage(l), v);
-const localizeSoilName = (v, l) => dictFor(SOIL_NAMES, normalizeCropLanguage(l), v);
-const localizeSeasonName = (v, l) => dictFor(SEASON_NAMES, normalizeCropLanguage(l), v);
-const localizeWaterClass = (v, l) => dictFor(WATER_CLASS_NAMES, normalizeCropLanguage(l), v);
-const localizeDiseaseName = (v, l) => dictFor(DISEASE_NAMES, normalizeCropLanguage(l), v);
-const localizePestName = (v, l) => dictFor(PEST_NAMES, normalizeCropLanguage(l), v);
+const localizeCropCategory = (v, l) => dictFor(CATEGORY_NAMES, rawLanguageCode(l), v);
+const localizeSoilName = (v, l) => dictFor(SOIL_NAMES, rawLanguageCode(l), v);
+const localizeSeasonName = (v, l) => dictFor(SEASON_NAMES, rawLanguageCode(l), v);
+const localizeWaterClass = (v, l) => dictFor(WATER_CLASS_NAMES, rawLanguageCode(l), v);
+const localizeDiseaseName = (v, l) => dictFor(DISEASE_NAMES, rawLanguageCode(l), v);
+const localizePestName = (v, l) => dictFor(PEST_NAMES, rawLanguageCode(l), v);
 module.exports = {
   normalizeCropLanguage,
   localizeCropName,
@@ -604,5 +724,11 @@ module.exports = {
   DISEASE_NAMES,
   PEST_NAMES,
   CATEGORY_NAMES,
+  rawLanguageCode,
+  bundleFor,
+  loadGeneratedBundles,
+  generatedDictSection,
+  templatedAdvice,
+  adviceFor,
 };
 

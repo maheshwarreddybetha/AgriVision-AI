@@ -10,6 +10,7 @@ import {
   classifyProduct, fallbackCatalog, getCompanionInputs, govtPortalUrl,
   IFFCO_BAZAR_URL, marketplaceQueryFor, mergeSupplementalCatalog,
   OFFICIAL_COMPANY_STORES, readAffiliateEnv, readDealerWaitlistConfig, upsertMandiListLine,
+  readSharedMandiSlip, writeSharedMandiSlip, mandiLineKey, MANDI_SLIP_EVENT,
   type AgriChannel, type MandiListLine,
 } from "../agriStore";
 import { getAgriStoreUiStrings } from "../agriStoreUiText";
@@ -72,7 +73,13 @@ export default function AgriStore({
     mergeSupplementalCatalog(readStored(PRODUCTS_KEY, [])),
   );
   const listStorageKey = `${LIST_KEY}:${farmerId || "guest"}`;
-  const [list, setList] = useState<MandiListLine[]>(() => readStored(listStorageKey, []));
+  const [list, setList] = useState<MandiListLine[]>(() => {
+    const existing = readStored<MandiListLine[]>(listStorageKey, []);
+    const shared = readSharedMandiSlip();
+    // Merge shared diagnosis/calendar lines into the per-user slip once.
+    const merged = shared.reduce((acc, line) => upsertMandiListLine(acc, line), existing);
+    return merged;
+  });
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [channel, setChannel] = useState<AgriChannel>("online");
   const [view, setView] = useState<ViewTab>(initialView);
@@ -94,7 +101,23 @@ export default function AgriStore({
   useEffect(() => {
     try { localStorage.setItem(listStorageKey, JSON.stringify(list)); }
     catch { queueMicrotask(() => setError("List could not be saved on this device.")); }
+    // Keep the shared slip in sync so diagnosis/calendar cards stay consistent.
+    writeSharedMandiSlip(list);
   }, [list, listStorageKey]);
+
+  // Listen for shared-slip updates coming from Disease Detection / Crop Calendar.
+  useEffect(() => {
+    const onSharedUpdate = () => {
+      const shared = readSharedMandiSlip();
+      setList((current) => shared.reduce((acc, line) => upsertMandiListLine(acc, line), current));
+    };
+    window.addEventListener(MANDI_SLIP_EVENT, onSharedUpdate);
+    window.addEventListener("storage", onSharedUpdate);
+    return () => {
+      window.removeEventListener(MANDI_SLIP_EVENT, onSharedUpdate);
+      window.removeEventListener("storage", onSharedUpdate);
+    };
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(NOTIFY_KEY, JSON.stringify(notifyOn)); } catch { /* best effort */ }
@@ -194,10 +217,20 @@ export default function AgriStore({
     .map((line) => ({ ...line, product: products.find((p) => p.id === line.productId) }))
     .filter((line): line is MandiListLine & { product: StoreProduct } => Boolean(line.product));
 
+  // Non-catalog slips (diagnosis/calendar) render from the line itself.
+  const customLines = list.filter((line) => !products.some((p) => p.id === line.productId));
+
   const listText = buildMandiListText(
-    listDetails.map((line) => ({
-      ...line, name: line.product.name, packSize: line.product.packSize,
-    })),
+    [
+      ...listDetails.map((line) => ({
+        ...line, name: line.product.name, packSize: line.product.packSize,
+      })),
+      ...customLines.map((line) => ({
+        ...line,
+        name: line.customName || line.productId,
+        packSize: line.customPackSize || "As per label pack",
+      })),
+    ],
     s.listTitle,
   );
 
@@ -214,13 +247,16 @@ export default function AgriStore({
     setView("list");
   };
 
-  const setListQuantity = (productId: string, quantity: number) => {
+  const setListQuantity = (key: string, quantity: number) => {
+    // `key` may be a catalog productId or a mandiLineKey for custom lines.
+    const byKey = (line: MandiListLine) =>
+      mandiLineKey(line) === key || line.productId === key;
     if (quantity < 1) {
-      setList((current) => current.filter((line) => line.productId !== productId));
+      setList((current) => current.filter((line) => !byKey(line)));
       return;
     }
     setList((current) => current.map((line) =>
-      line.productId === productId
+      byKey(line)
         ? { ...line, quantity: Math.min(MAX_PACKS, quantity), requiresReview: false }
         : line));
   };
@@ -499,29 +535,73 @@ export default function AgriStore({
         <div className="space-y-4">
           <section className="space-y-3">
             <h2 className="text-xl font-bold">{s.listTitle}</h2>
-            {listDetails.length === 0 ? (
+            {listDetails.length === 0 && customLines.length === 0 ? (
               <p className="rounded-xl border border-slate-200 p-5 dark:border-slate-800">{s.listEmpty}</p>
-            ) : listDetails.map((line) => (
-              <article key={line.productId} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <div>
-                  <h3 className="font-bold">{line.product.name}</h3>
-                  <p className="text-sm opacity-70">{line.product.packSize}</p>
-                  {line.recommendedDosage && (
-                    <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-200">{s.dosageLabel}: {line.recommendedDosage}</p>
-                  )}
-                  {line.requiresReview && <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200">{s.reviewLabel}</p>}
-                </div>
-                <div className="mt-3 flex items-center gap-3">
-                  <label className="text-sm">{s.packsLabel}</label>
-                  <input type="number" min={1} max={MAX_PACKS} value={line.quantity}
-                    onChange={(event) => setListQuantity(line.productId, Number(event.target.value))}
-                    aria-label={`${s.packsLabel} — ${line.product.name}`}
-                    className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800" />
-                  <button type="button" onClick={() => setListQuantity(line.productId, 0)}
-                    className="text-sm font-semibold text-red-700 dark:text-red-300">{s.removeLabel}</button>
-                </div>
-              </article>
-            ))}
+            ) : (
+              <>
+                {listDetails.map((line) => (
+                  <article key={line.productId} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                    <div>
+                      <h3 className="font-bold">{line.product.name}</h3>
+                      <p className="text-sm opacity-70">{line.product.packSize}</p>
+                      {line.recommendedDosage && (
+                        <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-200">{s.dosageLabel}: {line.recommendedDosage}</p>
+                      )}
+                      {line.requiresReview && <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200">{s.reviewLabel}</p>}
+                    </div>
+                    <div className="mt-3 flex items-center gap-3">
+                      <label className="text-sm">{s.packsLabel}</label>
+                      <input type="number" min={1} max={MAX_PACKS} value={line.quantity}
+                        onChange={(event) => setListQuantity(line.productId, Number(event.target.value))}
+                        aria-label={`${s.packsLabel} — ${line.product.name}`}
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800" />
+                      <button type="button" onClick={() => setListQuantity(line.productId, 0)}
+                        className="text-sm font-semibold text-red-700 dark:text-red-300">{s.removeLabel}</button>
+                    </div>
+                  </article>
+                ))}
+
+                {customLines.length > 0 && (
+                  <>
+                    <h3 className="pt-2 text-sm font-bold opacity-80">
+                      🧾 From Disease Detection / Crop Calendar
+                    </h3>
+                    {customLines.map((line) => {
+                      const key = mandiLineKey(line);
+                      const displayName = line.customName || line.productId;
+                      return (
+                        <article key={key} className="rounded-xl border border-emerald-300 bg-emerald-50/60 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
+                          <div>
+                            <h3 className="font-bold">{displayName}</h3>
+                            <p className="text-sm opacity-70">
+                              {line.customPackSize || "As per label pack"}
+                              {line.source ? ` · ${line.source === "diagnosis" ? "Disease Detection" : line.source === "calendar" ? "Crop Calendar" : "Agri Store"}` : ""}
+                              {line.crop ? ` · ${line.crop}` : ""}
+                            </p>
+                            {line.diagnosis && (
+                              <p className="mt-1 text-xs opacity-70">{line.diagnosis}</p>
+                            )}
+                            {line.recommendedDosage && (
+                              <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-200">{s.dosageLabel}: {line.recommendedDosage}</p>
+                            )}
+                            {line.requiresReview && <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200">{s.reviewLabel}</p>}
+                          </div>
+                          <div className="mt-3 flex items-center gap-3">
+                            <label className="text-sm">{s.packsLabel}</label>
+                            <input type="number" min={1} max={MAX_PACKS} value={line.quantity}
+                              onChange={(event) => setListQuantity(key, Number(event.target.value))}
+                              aria-label={`${s.packsLabel} — ${displayName}`}
+                              className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800" />
+                            <button type="button" onClick={() => setListQuantity(key, 0)}
+                              className="text-sm font-semibold text-red-700 dark:text-red-300">{s.removeLabel}</button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </>
+                )}
+              </>
+            )}
           </section>
 
 
@@ -535,21 +615,21 @@ export default function AgriStore({
               </span>
             </label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={copyList} disabled={listDetails.length === 0}
+              <button type="button" onClick={copyList} disabled={listDetails.length === 0 && customLines.length === 0}
                 className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50 sm:w-auto">
                 {copied ? `✓ ${s.copiedLabel}` : s.copyListLabel}
               </button>
-              <button type="button" onClick={printList} disabled={listDetails.length === 0}
+              <button type="button" onClick={printList} disabled={listDetails.length === 0 && customLines.length === 0}
                 className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50 sm:w-auto dark:border-slate-700">
                 {s.printLabel}
               </button>
-              <button type="button" onClick={() => setList([])} disabled={listDetails.length === 0}
+              <button type="button" onClick={() => setList([])} disabled={listDetails.length === 0 && customLines.length === 0}
                 className="w-full rounded-xl border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50 sm:w-auto dark:border-red-900 dark:text-red-300">
                 {s.clearListLabel}
               </button>
             </div>
             <div className="flex flex-wrap gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
-              <button type="button" onClick={() => void bookSlotOnGovtPortal()} disabled={listDetails.length === 0}
+              <button type="button" onClick={() => void bookSlotOnGovtPortal()} disabled={listDetails.length === 0 && customLines.length === 0}
                 className="w-full rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 sm:w-auto">
                 🏛️ {s.govtBookingLabel}
               </button>
@@ -603,7 +683,7 @@ export default function AgriStore({
                 })}
               </div>
             </section>
-            {listDetails.length > 0 && <pre className="max-w-full whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">{listText}</pre>}
+            {(listDetails.length > 0 || customLines.length > 0) && <pre className="max-w-full whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">{listText}</pre>}
           </aside>
         </div>
       )}

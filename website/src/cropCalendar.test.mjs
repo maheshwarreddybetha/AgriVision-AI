@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   addDays,
+  buildCropTasks,
+  CROP_TASKS,
   CROP_TOTAL_DAYS,
   dayOffsetDays,
   getStageIdForOffset,
@@ -41,15 +43,69 @@ test("dayOffsetDays measures whole days between dates", () => {
 });
 
 test("crop total days are recorded per crop", () => {
-  assert.equal(CROP_TOTAL_DAYS.rice, 210);
-  assert.equal(CROP_TOTAL_DAYS.cotton, 280);
-  assert.equal(CROP_TOTAL_DAYS.chilli, 140);
+  assert.deepEqual(CROP_TOTAL_DAYS, {
+    rice: 210,
+    cotton: 280,
+    chilli: 140,
+    maize: 120,
+    groundnut: 110,
+    tomato: 140,
+    wheat: 120,
+    sugarcane: 365,
+    tur: 160,
+    soybean: 100,
+    potato: 90,
+    banana: 330,
+  });
 });
 
 test("totalWeeks computes ceiling weeks to harvest", () => {
   assert.equal(totalWeeks("rice"), Math.ceil(210 / 7));
   assert.equal(totalWeeks("cotton"), Math.ceil(280 / 7));
   assert.equal(totalWeeks("chilli"), Math.ceil(140 / 7));
+  assert.equal(totalWeeks("potato"), Math.ceil(90 / 7));
+  assert.equal(totalWeeks("sugarcane"), Math.ceil(365 / 7));
+  assert.equal(totalWeeks("banana"), Math.ceil(330 / 7));
+});
+
+test("all 12 crops generate clamped calendar tasks", () => {
+  const crops = Object.keys(CROP_TOTAL_DAYS);
+  assert.equal(crops.length, 12);
+  for (const crop of crops) {
+    const tasks = CROP_TASKS[crop];
+    assert.equal(tasks.length, 14, crop);
+    assert.deepEqual(buildCropTasks(crop), tasks);
+    for (const task of tasks) {
+      assert.ok(task.id.length > 0, `${crop}/${task.id}`);
+      assert.ok(task.offsetDays >= 0 && task.offsetDays <= CROP_TOTAL_DAYS[crop], `${crop}/${task.id} offset`);
+      assert.equal(getStageIdForOffset(crop, task.offsetDays) !== null, true, `${crop}/${task.id} stage`);
+    }
+    assert.equal(tasks.at(-1).offsetDays, CROP_TOTAL_DAYS[crop], `${crop} final harvest`);
+  }
+});
+
+test("legacy rice, cotton and chilli task offsets remain unchanged", () => {
+  for (const crop of ["rice", "cotton", "chilli"]) {
+    assert.deepEqual(
+      CROP_TASKS[crop].map((task) => [task.id, task.stageId, task.offsetDays]),
+      [
+        ["landPrep-1", "landPrep", 1],
+        ["landPrep-2", "landPrep", 3],
+        ["landPrep-3", "landPrep", 5],
+        ["germ-1", "germination", 8],
+        ["germ-2", "germination", 18],
+        ["germ-3", "germination", 30],
+        ["weed-1", "weeding", 40],
+        ["weed-2", "weeding", 56],
+        ["weed-3", "weeding", 72],
+        ["top-1", "topDressing", 95],
+        ["flower-1", "flowering", 105],
+        ["flower-2", "flowering", 115],
+        ["harvest-1", "harvest", crop === "rice" ? 206 : crop === "cotton" ? 276 : 136],
+        ["harvest-2", "harvest", CROP_TOTAL_DAYS[crop]],
+      ],
+    );
+  }
 });
 
 test("stage detection covers land prep, germination, weeding, top dressing, flowering and harvest", () => {

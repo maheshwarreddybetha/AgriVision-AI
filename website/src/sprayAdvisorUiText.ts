@@ -1,4 +1,9 @@
 import type { SprayRating, SprayReasonCode, IrrigationAdviceCode } from "./sprayAdvisor";
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
 export type SprayLanguage = "en" | "te" | "hi" | "ta";
 export interface SprayUiStrings {
   title: string; subtitle: string; offlineBanner: string; liveLabel: string; cachedLabel: string; fallbackLabel: string;
@@ -116,7 +121,19 @@ const TA: SprayUiStrings = {
 };
 const UI: Record<SprayLanguage, SprayUiStrings> = { en: EN, te: TE, hi: HI, ta: TA };
 export function getSprayLanguage(language?: string | null): SprayLanguage { return language === "te" || language === "hi" || language === "ta" ? language : "en"; }
-export function getSprayUiStrings(language?: string | null): SprayUiStrings { return UI[getSprayLanguage(language)]; }
+export function getSprayUiStrings(language?: string | null): SprayUiStrings {
+  const core = UI[getSprayLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN, bundle.spray) as SprayUiStrings;
+  return {
+    ...merged,
+    windowText: asTemplateFn(
+      (bundle.spray as Record<string, unknown> | undefined)?.windowText,
+      merged.windowText
+    ),
+  };
+}
 export function getSprayRatingLabel(s: SprayUiStrings, r: SprayRating): string { return r === "optimal" ? s.ratingOptimal : r === "caution" ? s.ratingCaution : s.ratingAvoid; }
 export function getSprayReasonLabel(s: SprayUiStrings, c: SprayReasonCode): string {
   const m: Record<SprayReasonCode, string> = { ideal_window: s.reasonIdeal, wind_drift: s.reasonWindDrift, rain_washout: s.reasonWashout, heat_evaporation: s.reasonHeatEvap, moderate_wind: s.reasonModerateWind, rain_risk: s.reasonRainRisk, heat_caution: s.reasonHeatCaution, cold: s.reasonCold, low_humidity: s.reasonLowHumidity, high_humidity: s.reasonHighHumidity };

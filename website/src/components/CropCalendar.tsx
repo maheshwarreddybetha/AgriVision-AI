@@ -11,6 +11,12 @@ import {
   type StageId,
 } from "../cropCalendar";
 import {
+  addToSharedMandiSlip,
+  getRecommendedTreatmentsForDiagnosis,
+  treatmentToMandiLine,
+  type MandiListLine,
+} from "../agriStore";
+import {
   CROP_NAMES,
   getCropName,
   getStageTitle,
@@ -85,10 +91,33 @@ function saveChecked(farmId: number, state: Record<string, boolean>) {
   }
 }
 
+const CALENDAR_CROP_KEYS: CropKey[] = [
+  "rice", "cotton", "chilli", "maize", "groundnut", "tomato",
+  "wheat", "sugarcane", "tur", "soybean", "potato", "banana",
+];
+
+const CROP_KEY_ALIASES: Record<string, CropKey> = {
+  paddy: "rice",
+  chili: "chilli",
+  chilly: "chilli",
+  corn: "maize",
+  peanut: "groundnut",
+  arhar: "tur",
+  tuvar: "tur",
+  "red gram": "tur",
+  "redgram": "tur",
+  moongphali: "groundnut",
+  "sugar cane": "sugarcane",
+  aloo: "potato",
+};
+
 function parseCropKey(value?: string): CropKey {
   const normalized = (value || "").trim().toLowerCase();
-  if (normalized === "cotton") return "cotton";
-  if (normalized === "chilli" || normalized === "chili") return "chilli";
+  if ((CALENDAR_CROP_KEYS as string[]).includes(normalized)) {
+    return normalized as CropKey;
+  }
+  const alias = CROP_KEY_ALIASES[normalized];
+  if (alias) return alias;
   return "rice";
 }
 
@@ -203,9 +232,7 @@ export default function CropCalendar({
   }, [crop, parsedSowing, tasks]);
 
   const strings = getUiStrings(language);
-  const cropOptions = (
-    ["rice", "cotton", "chilli"] as CropKey[]
-  ).map((key) => ({
+  const cropOptions = CALENDAR_CROP_KEYS.map((key) => ({
     key,
     label: getCropName(language, key) || CROP_NAMES.en[key],
   }));
@@ -262,6 +289,36 @@ export default function CropCalendar({
     const nextDate = event.target.value;
     setSowingDate(nextDate);
     commitSettings(crop, nextDate);
+  };
+
+  const [slipMessage, setSlipMessage] = useState("");
+
+  const addWeekToDosageSlip = (weekTasks: TaskInfo[]) => {
+    const cropName = getCropName(language, crop) || CROP_NAMES.en[crop];
+    const lines: MandiListLine[] = [];
+    for (const task of weekTasks) {
+      const title = getTaskTitle(language, task.id);
+      const desc = getTaskDescription(language, task.id);
+      const diagnosis = `${title} — ${desc}`.trim();
+      // Fertilizer / nutrition tasks -> nutrient recommendations.
+      const matched = getRecommendedTreatmentsForDiagnosis(
+        `${diagnosis} urea dap`,
+        cropName,
+      ).detailed.filter((t) => t.kind === "nutrient" || t.kind === "organic");
+      for (const treatment of matched) {
+        const line = treatmentToMandiLine(treatment, diagnosis, cropName, 1);
+        lines.push({ ...line, source: "calendar" });
+      }
+    }
+    if (!lines.length) {
+      setSlipMessage("No fertilizer inputs were found for this week.");
+      return;
+    }
+    for (const line of lines) addToSharedMandiSlip(line);
+    setSlipMessage(
+      `${lines.length} item(s) added to your Mandi Dosage Slip (Agri Store → Mandi Dosage Slip).`,
+    );
+    window.setTimeout(() => setSlipMessage(""), 4000);
   };
 
   if (!selectedFarm) {
@@ -417,6 +474,22 @@ export default function CropCalendar({
                   </span>
                 </div>
                 <ul className="mt-3 space-y-2">
+                  {week.tasks.length > 0 && (
+                    <li className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => addWeekToDosageSlip(week.tasks)}
+                        className="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600"
+                      >
+                        🧾 Add week inputs to Mandi Dosage Slip
+                      </button>
+                      {slipMessage && (
+                        <span role="status" className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                          {slipMessage}
+                        </span>
+                      )}
+                    </li>
+                  )}
                   {week.tasks.length === 0 && (
                     <li className="text-sm opacity-70">{strings.noTasks}</li>
                   )}

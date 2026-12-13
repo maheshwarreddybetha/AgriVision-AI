@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 import {
   COMMUNITY_CACHE_KEY,
+  COMMUNITY_CROPS,
   buildCommunityQuery,
   computeResizeDimensions,
   filterCommunityPosts,
@@ -197,6 +198,28 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
       if (fileRef.current) fileRef.current.value = "";
       setOffline(false);
     } catch (err) {
+      // Offline: save the post locally so it syncs once the server returns.
+      const localPost: CommunityPost = {
+        id: `local-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        authorName: formName.trim() || "Farmer",
+        authorLocation: formLoc,
+        crop: formCrop,
+        title: formTitle.trim(),
+        description: formDesc.trim(),
+        imageDataUrl: formImage || undefined,
+        isSolved: false,
+        upvotes: 0,
+        replies: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setPosts((cur) => {
+        const next = [localPost, ...cur.filter((p) => p.id !== localPost.id)];
+        writeCachedPosts(next);
+        return next;
+      });
+      setFormTitle(""); setFormDesc(""); setFormImage("");
+      if (fileRef.current) fileRef.current.value = "";
       setError(formatBackendError(err, strings.errorLabel));
       setOffline(true);
     } finally {
@@ -220,6 +243,24 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
       if (updated) replacePost(updated);
       setReplyDrafts((d) => ({ ...d, [postId]: "" }));
     } catch (err) {
+      // Offline: append the reply locally and persist it in the cache.
+      const localReply: CommunityReply = {
+        id: `local-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        authorName: formName.trim() || "Farmer",
+        role: "farmer",
+        text,
+        isAcceptedAnswer: false,
+        createdAt: new Date().toISOString(),
+      };
+      setPosts((cur) => {
+        const next = cur.map((p) =>
+          p.id === postId ? { ...p, replies: [...p.replies, localReply] } : p,
+        );
+        writeCachedPosts(next);
+        return next;
+      });
+      setReplyDrafts((d) => ({ ...d, [postId]: "" }));
+      setOffline(true);
       setError(formatBackendError(err, strings.errorLabel));
     } finally {
       setBusyId("");
@@ -235,6 +276,15 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
       const updated = parseCommunityPosts([data.post])[0];
       if (updated) replacePost(updated);
     } catch (err) {
+      // Offline: optimistic local upvote, persisted in the device cache.
+      setPosts((cur) => {
+        const next = cur.map((p) =>
+          p.id === postId ? { ...p, upvotes: (p.upvotes || 0) + 1 } : p,
+        );
+        writeCachedPosts(next);
+        return next;
+      });
+      setOffline(true);
       setError(formatBackendError(err, strings.errorLabel));
     } finally {
       setBusyId("");
@@ -254,6 +304,25 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
       const updated = parseCommunityPosts([data.post])[0];
       if (updated) replacePost(updated);
     } catch (err) {
+      // Offline: mark solved locally.
+      setPosts((cur) => {
+        const next = cur.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                isSolved: true,
+                replies: p.replies.map((r, i) =>
+                  acceptedReplyId
+                    ? { ...r, isAcceptedAnswer: String(r.id ?? r._id ?? i) === acceptedReplyId }
+                    : r,
+                ),
+              }
+            : p,
+        );
+        writeCachedPosts(next);
+        return next;
+      });
+      setOffline(true);
       setError(formatBackendError(err, strings.errorLabel));
     } finally {
       setBusyId("");
@@ -297,7 +366,7 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
             {strings.cropFilterLabel}
             <select value={cropFilter} onChange={(e) => setCropFilter(e.target.value)} className={inputCls}>
               <option value="all">{strings.allCropsLabel}</option>
-              {(["rice", "cotton", "chilli", "other"] as CommunityCrop[]).map((c) => (
+              {COMMUNITY_CROPS.map((c) => (
                 <option key={c} value={c}>{getCropLabel(strings, c)}</option>
               ))}
             </select>
@@ -343,7 +412,7 @@ export default function CommunityForum({ language = "en", profile, farms = [] }:
           <label className="block text-sm font-semibold">
             {strings.cropLabel}
             <select value={formCrop} onChange={(e) => setFormCrop(normalizeCrop(e.target.value))} className={inputCls}>
-              {(["rice", "cotton", "chilli", "other"] as CommunityCrop[]).map((c) => (
+              {COMMUNITY_CROPS.map((c) => (
                 <option key={c} value={c}>{getCropLabel(strings, c)}</option>
               ))}
             </select>

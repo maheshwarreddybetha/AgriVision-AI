@@ -1,3 +1,5 @@
+import { getGeneratedLocale, mergeLocale } from "./i18n/localize.ts";
+
 export type DiseaseLanguage =
   | "en" | "as" | "bn" | "brx" | "doi" | "gu" | "hi" | "kn"
   | "ks" | "kok" | "mai" | "ml" | "mni" | "mr" | "ne" | "or"
@@ -212,7 +214,12 @@ const diseaseLabels: Record<DiseaseLanguage, DiseaseLabels> = {
 };
 
 export function getDiseaseLabels(language: string): DiseaseLabels {
-  return diseaseLabels[language as DiseaseLanguage] || diseaseLabels.en;
+  const core = diseaseLabels[language as DiseaseLanguage] || diseaseLabels.en;
+  const code = String(language || "en").trim().toLowerCase().split("-")[0];
+  const bundle = getGeneratedLocale(code);
+  if (!bundle) return core;
+  if (core !== diseaseLabels.en) return core;
+  return mergeLocale(diseaseLabels.en, bundle.disease) as DiseaseLabels;
 }
 
 const diseaseNames: Partial<Record<DiseaseLanguage, Record<string, string>>> = {
@@ -499,7 +506,10 @@ const cameraGuideLabels: Record<GuidedCameraLanguage, CameraGuideLabels> = {
 
 export function getCameraGuideLabels(language: string): CameraGuideLabels {
   const normalized = language.toLowerCase().split("-")[0] as GuidedCameraLanguage;
-  return cameraGuideLabels[normalized] || cameraGuideLabels.en;
+  const core = cameraGuideLabels[normalized] || cameraGuideLabels.en;
+  const bundle = getGeneratedLocale(language);
+  if (!bundle || core !== cameraGuideLabels.en) return core;
+  return mergeLocale(cameraGuideLabels.en, bundle.cameraGuide) as CameraGuideLabels;
 }
 
 export function localizeDiseaseResult<T extends Record<string, unknown>>(

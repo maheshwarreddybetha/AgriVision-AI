@@ -13,8 +13,19 @@
 
 // Google retired gemini-2.0-flash (the API now directs callers to
 // gemini-3.8-flash); GEMINI_VISION_MODEL in the environment overrides this.
+const { buildLanguageInstruction, getLanguageInfo } = require("../languageRegistry");
+
 const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_ENDPOINT_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+
+/**
+ * Appends the native-script reply instruction after the pinned
+ * "language code:\n<code>" marker (tests assert that exact substring).
+ */
+function languageReplySuffix(language) {
+  const info = getLanguageInfo(language);
+  return `\n${buildLanguageInstruction(info.code)} Write every JSON string value (disease, summary, symptoms, possibleCauses, recommendedActions, prevention, precautions) in ${info.englishName} (${info.nativeName}) only. Keep JSON keys and status values in English.`;
+}
 
 function getGeminiConfig(env = process.env) {
   const apiKey = String(env.GEMINI_API_KEY || "").trim();
@@ -37,6 +48,7 @@ function buildGeminiVisionRequest({ imageBuffer, mimeType, language, crop }) {
               '{"status":"healthy|possible_disease|possible_pest|possible_deficiency|uncertain","disease":"short disease or finding name","confidence":0-100,"summary":"one cautious sentence","symptoms":["..."],"possibleCauses":["..."],"recommendedActions":["..."],"prevention":["..."],"precautions":["..."]}',
               "Rules: confidence is your estimated screening confidence (0-100). If the image is unclear, not a leaf, or you are unsure, use status uncertain with low confidence. Never present this as a laboratory diagnosis. Reply in language code:",
               String(language || "en"),
+              languageReplySuffix(language),
             ].join("\n"),
           },
           {
@@ -187,7 +199,7 @@ function buildVisionPrompt({ language, crop }) {
     `Analyze this ${cropLabel} crop/leaf image and respond with ONLY valid JSON (no markdown fences) in this exact shape:`,
     VISION_PROMPT_SHAPE,
     "Rules: confidence is your estimated screening confidence (0-100). If the image is unclear, not a leaf, or you are unsure, use status uncertain with low confidence. Never present this as a laboratory diagnosis. Reply in language code:",
-    String(language || "en"),
+    String(language || "en") + languageReplySuffix(language),
   ].join("\n");
 }
 
@@ -308,6 +320,7 @@ module.exports = {
   DEFAULT_OPENAI_MODEL,
   getGeminiConfig,
   getOpenAIConfig,
+  languageReplySuffix,
   buildGeminiVisionRequest,
   buildOpenAIVisionRequest,
   buildVisionPrompt,

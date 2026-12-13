@@ -1,6 +1,9 @@
 const mongoose = require("mongoose");
 
-const CROPS = ["rice", "cotton", "chilli", "other"];
+const CROPS = [
+  "rice", "cotton", "chilli", "maize", "groundnut", "tomato",
+  "wheat", "sugarcane", "tur", "soybean", "potato", "banana", "other",
+];
 const ROLES = ["farmer", "expert"];
 
 const authorLocationSchema = new mongoose.Schema(

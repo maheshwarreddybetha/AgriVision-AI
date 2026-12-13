@@ -30,10 +30,26 @@ export const LIBRARY_CROP_NAMES: Record<
   LibraryLanguage,
   Record<LibraryCropKey, string>
 > = {
-  en: { rice: "Rice", cotton: "Cotton", chilli: "Chilli" },
-  te: { rice: "వరి", cotton: "పత్తి", chilli: "మిర్చి" },
-  hi: { rice: "चावल", cotton: "कपास", chilli: "मिर्च" },
-  ta: { rice: "நெல்", cotton: "பருத்தி", chilli: "மிளகாய்" },
+  en: {
+    rice: "Rice", cotton: "Cotton", chilli: "Chilli", maize: "Maize",
+    groundnut: "Groundnut", tomato: "Tomato", wheat: "Wheat", sugarcane: "Sugarcane",
+    tur: "Tur (Red Gram)", soybean: "Soybean", potato: "Potato", banana: "Banana",
+  },
+  te: {
+    rice: "వరి", cotton: "పత్తి", chilli: "మిర్చి", maize: "మొక్కజొన్న",
+    groundnut: "వేరుశెనగ", tomato: "టమోటా", wheat: "గోధుమ", sugarcane: "చెరకు",
+    tur: "కందులు", soybean: "సోయాబీన్", potato: "బంగాళాదుంప", banana: "అరటి",
+  },
+  hi: {
+    rice: "चावल", cotton: "कपास", chilli: "मिर्च", maize: "मक्का",
+    groundnut: "मूंगफली", tomato: "टमाटर", wheat: "गेहूँ", sugarcane: "गन्ना",
+    tur: "अरहर (तुअर)", soybean: "सोयाबीन", potato: "आलू", banana: "केला",
+  },
+  ta: {
+    rice: "நெல்", cotton: "பருத்தி", chilli: "மிளகாய்", maize: "மக்காச்சோளம்",
+    groundnut: "நிலக்கடலை", tomato: "தக்காளி", wheat: "கோதுமை", sugarcane: "கரும்பு",
+    tur: "துவரை", soybean: "சோயாபீன்", potato: "உருளைக்கிழங்கு", banana: "வாழை",
+  },
 };
 
 export function getLibraryEntries(

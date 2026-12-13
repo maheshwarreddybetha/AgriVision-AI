@@ -12,7 +12,7 @@ import {
 type Props = {
   open: boolean;
   darkMode: boolean;
-  language: "en-IN" | "te-IN" | "hi-IN" | "ta-IN";
+  language: string;
   onClose: () => void;
   onUseSymptoms: (transcript: string) => void;
 };
@@ -45,12 +45,31 @@ type SpeechRecognitionWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
-const languageNames: Record<Props["language"], string> = {
+const languageNames: Record<string, string> = {
   "en-IN": "English (India)",
   "te-IN": "తెలుగు",
   "hi-IN": "हिन्दी",
   "ta-IN": "தமிழ்",
+  "kn-IN": "ಕನ್ನಡ",
+  "ml-IN": "മലയാളം",
+  "mr-IN": "मराठी",
+  "bn-IN": "বাংলা",
+  "gu-IN": "ગુજરાતી",
+  "pa-IN": "ਪੰਜਾਬੀ",
+  "or-IN": "ଓଡ଼ିଆ",
+  "as-IN": "অসমীয়া",
+  "ur-IN": "اردو",
+  "ne-IN": "नेपाली",
 };
+
+function languageDisplayName(locale: string): string {
+  if (languageNames[locale]) return languageNames[locale];
+  try {
+    return new Intl.DisplayNames([locale], { type: "language" }).of(locale) || locale;
+  } catch {
+    return locale;
+  }
+}
 
 export default function VoiceDiagnosisModal({
   open,
@@ -351,7 +370,7 @@ export default function VoiceDiagnosisModal({
             <span className="block font-bold">
               {isRecording
                 ? "Listening…"
-                : `Speak in ${languageNames[selectedLanguage]}`}
+                : `Speak in ${languageDisplayName(selectedLanguage)}`}
             </span>
             <span className="mt-1 block text-xs opacity-75">
               {isRecording
@@ -413,7 +432,7 @@ export default function VoiceDiagnosisModal({
             Offline voice playback:{" "}
             {offlineSpeechStatus.textToSpeechAvailable
               ? "available"
-              : `install a ${languageNames[selectedLanguage]} Android TTS voice`}
+              : `install a ${languageDisplayName(selectedLanguage)} Android TTS voice`}
           </p>
         )}
         {!isAndroidOfflineSpeechAvailable() && !navigator.onLine && (

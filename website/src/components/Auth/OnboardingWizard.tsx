@@ -13,6 +13,12 @@ import {
 } from "../../api";
 import { firebaseAuth, isFirebaseConfigured } from "../../firebase";
 import OtpCodeInput from "./OtpCodeInput";
+import { getLocalizedString } from "../../i18n/localize.ts";
+
+/** Localized auth label with English fallback (core te/hi/ta use English UI too). */
+function authLabel(language: string, key: string, fallback: string): string {
+  return getLocalizedString(language, `auth.${key}`) || fallback;
+}
 import {
   isValidUsername,
   onboardingLanguages,
@@ -819,7 +825,10 @@ export default function OnboardingWizard({
           </div>
           <div className="text-right">
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-              Step {step + 1} of 4
+              {authLabel(language, "stepOf", "Step {0} of 4").replace(
+                "{0}",
+                String(step + 1)
+              )}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {Math.round(((step + 1) / 4) * 100)}% complete
@@ -831,13 +840,13 @@ export default function OnboardingWizard({
           {step === 0 && (
             <div>
               <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                Welcome to AYVAM AI
+                {authLabel(language, "welcome", "Welcome to AYVAM AI")}
               </p>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
-                Choose your language
+                {authLabel(language, "chooseLanguage", "Choose your language")}
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                Select the language youâ€™re most comfortable using.
+                {authLabel(language, "chooseLanguageHint", "Select the language you're most comfortable using.")}
               </p>
               <div className="mt-6 grid max-h-[42vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
                 {languages
@@ -1536,7 +1545,7 @@ export default function OnboardingWizard({
                   onClick={backStep}
                   className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
                 >
-                  â† Back
+                  {authLabel(language, "back", "← Back")}
                 </button>
               )}
               {step === 0 && (
@@ -1545,7 +1554,7 @@ export default function OnboardingWizard({
                   onClick={continueAsGuest}
                   className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900"
                 >
-                  Maybe later
+                  {authLabel(language, "maybeLater", "Maybe later")}
                 </button>
               )}
 
@@ -1558,7 +1567,7 @@ export default function OnboardingWizard({
                 onClick={nextStep}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:opacity-50"
               >
-                Next â†’
+                {authLabel(language, "next", "Next →")}
               </button>
             )}
             {step === 3 && profileSection === "identity" && (
@@ -1572,7 +1581,7 @@ export default function OnboardingWizard({
                 }}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Continue to farm details â†’
+                {authLabel(language, "continueToFarmDetails", "Continue to farm details →")}
               </button>
             )}
             {step === 3 && profileSection === "farm" && (
@@ -1586,13 +1595,13 @@ export default function OnboardingWizard({
                 onClick={() => void completeOnboarding()}
                 className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {isSubmitting ? "Saving profileâ€¦" : "Finish and open dashboard â†’"}
+                {isSubmitting ? authLabel(language, "savingProfile", "Saving profile…") : authLabel(language, "finishAndOpenDashboard", "Finish and open dashboard →")}
               </button>
             )}
           </div>
           {step === 3 && profileSection === "farm" && isLoadingLocations && (
             <p className="mt-3 text-right text-xs text-slate-500" role="status">
-              Loading location optionsâ€¦
+              {authLabel(language, "loadingLocations", "Loading location options…")}
             </p>
           )}
         </div>

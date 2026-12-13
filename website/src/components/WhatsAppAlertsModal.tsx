@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch, buildApiUrl, formatBackendError } from "../api";
 import AlertsDashboard from "./AlertsDashboard";
+import { SUPPORTED_LANGUAGES, isSupportedLanguage } from "../i18n/languages.ts";
 
 type AlertCategory = "weather" | "disease" | "dailyReports" | "reminders";
 type AlertFrequency = "immediate" | "daily" | "weekly";
@@ -9,7 +10,7 @@ type Preferences = {
   phoneNumber: string;
   frequency: AlertFrequency;
   categories: AlertCategory[];
-  language: "en" | "te" | "hi" | "ta";
+  language: string;
 };
 type AlertFarm = {
   id: number;
@@ -120,12 +121,11 @@ export default function WhatsAppAlertsModal({
         }
         if (!active) return;
         const loaded = data.preferences as Preferences;
-        loaded.language =
-          ["en", "te", "hi", "ta"].includes(loaded.language)
-            ? loaded.language
-            : ["en", "te", "hi", "ta"].includes(activeLanguage)
-              ? (activeLanguage as Preferences["language"])
-              : "en";
+        loaded.language = isSupportedLanguage(loaded.language)
+          ? loaded.language
+          : isSupportedLanguage(activeLanguage)
+            ? activeLanguage
+            : "en";
         const phone = splitPhoneNumber(loaded.phoneNumber || "");
         setPreferences(loaded);
         setCountryCode(phone.countryCode);
@@ -365,10 +365,11 @@ export default function WhatsAppAlertsModal({
                     }
                     className={controlClass}
                   >
-                    <option value="en">English</option>
-                    <option value="te">తెలుగు — Telugu</option>
-                    <option value="hi">हिन्दी — Hindi</option>
-                    <option value="ta">தமிழ் — Tamil</option>
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.label} — {lang.englishName}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

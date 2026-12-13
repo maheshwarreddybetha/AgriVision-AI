@@ -1,3 +1,5 @@
+import { getGeneratedLocale, mergeLocale } from "./i18n/localize.ts";
+
 export type CalendarLanguage = "en" | "te" | "hi" | "ta";
 
 export interface CalendarUiStrings {
@@ -120,5 +122,16 @@ export function normalizeCalendarLanguage(language?: string): CalendarLanguage {
 }
 
 export function getUiStrings(language?: string): CalendarUiStrings {
-  return UI_STRINGS[normalizeCalendarLanguage(language)];
+  const core = UI_STRINGS[normalizeCalendarLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(UI_STRINGS.en, bundle.calendar) as CalendarUiStrings;
+  const weekTemplate = (bundle.calendar as Record<string, unknown> | undefined)?.weekLabel;
+  return {
+    ...merged,
+    weekLabel:
+      typeof weekTemplate === "string" && weekTemplate.includes("{0}")
+        ? (n: number) => weekTemplate.replaceAll("{0}", String(n))
+        : merged.weekLabel,
+  };
 }

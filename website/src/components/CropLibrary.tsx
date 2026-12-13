@@ -107,12 +107,7 @@ export default function CropLibrary({ language = "en" }: Props) {
     { key: "all", label: strings.allLabel },
     ...LIBRARY_CROPS.map((crop) => ({
       key: crop as LibraryCropFilter,
-      label:
-        crop === "rice"
-          ? strings.riceLabel
-          : crop === "cotton"
-            ? strings.cottonLabel
-            : strings.chilliLabel,
+      label: getLibraryCropName(language, crop),
     })),
   ];
 

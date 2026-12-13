@@ -1,4 +1,15 @@
-export const onboardingLanguages = ["te", "hi", "ta", "en"] as const;
+import { SUPPORTED_LANGUAGE_CODES } from "../../i18n/languages.ts";
+
+/** All 23 supported languages (English + 22 Scheduled Languages), core first. */
+export const onboardingLanguages = [
+  "te",
+  "hi",
+  "ta",
+  "en",
+  ...SUPPORTED_LANGUAGE_CODES.filter(
+    (code) => code !== "te" && code !== "hi" && code !== "ta" && code !== "en"
+  ),
+] as const;
 
 export type FarmerLocation = {
   country: string;

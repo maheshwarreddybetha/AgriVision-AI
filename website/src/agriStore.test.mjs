@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AFFILIATE_MARKETPLACES, buildAgroStarUrl, buildAmazonUrl, buildBigHaatUrl, buildDealerWaitlistHref, buildFlipkartUrl,
-  buildMandiListText, buildMarketplaceLinks, classifyProduct, fallbackCatalog,
-  getCompanionInputs, GOVT_FERTILIZER_PORTALS, govtPortalUrl, isOnlineBuyable, isSubsidizedFco,
-  marketplaceQueryFor, mergeSupplementalCatalog, OFFICIAL_COMPANY_STORES,
-  readAffiliateEnv, upsertMandiListLine,
+  AFFILIATE_MARKETPLACES, addToSharedMandiSlip, buildAgroStarUrl, buildAmazonUrl, buildBigHaatUrl, buildDealerWaitlistHref, buildFlipkartUrl,
+  buildMandiListText, buildMarketplaceLinks, buildRetailerSearchLinks, classifyProduct, fallbackCatalog,
+  getCompanionInputs, getRecommendedTreatmentsForDiagnosis, GOVT_FERTILIZER_PORTALS, govtPortalUrl, isOnlineBuyable, isSubsidizedFco,
+  mandiLineKey, marketplaceQueryFor, MANDI_SLIP_STORAGE_KEY, mergeSupplementalCatalog, OFFICIAL_COMPANY_STORES,
+  parseMandiListLines, readAffiliateEnv, readSharedMandiSlip, treatmentToMandiLine, upsertMandiListLine, writeSharedMandiSlip,
 } from "./agriStore.ts";
 import { getAgriStoreLanguage, getAgriStoreUiStrings } from "./agriStoreUiText.ts";
 
@@ -105,6 +105,86 @@ test("Mandi Shopping List helpers", () => {
   assert.ok(text.includes("Urea (46% N) (50 kg bag) × 3"));
   assert.ok(text.includes("46 kg/ha"));
   assert.equal(buildMandiListText([], "Header"), "Header");
+});
+
+test("shared Mandi slip parsing, custom-line keys and storage round-trip", () => {
+  const parsed = parseMandiListLines([
+    { productId: "custom:tricyclazole-75-wp", quantity: 2.6, customName: " Tricyclazole 75 WP ", customPackSize: "100 g", source: "diagnosis", diagnosis: "Rice blast", crop: "rice", requiresReview: true },
+    { customName: "Calendar Input", quantity: 0, source: "calendar" },
+    { productId: "urea-46n-50kg", quantity: 500, source: "unknown" },
+    { productId: "", quantity: 1 },
+    null,
+    "not-a-line",
+  ]);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].quantity, 3);
+  assert.equal(parsed[0].customName, "Tricyclazole 75 WP");
+  assert.equal(parsed[0].source, "diagnosis");
+  assert.equal(parsed[1].productId, "custom:calendar input");
+  assert.equal(parsed[1].quantity, 1);
+  assert.equal(parsed[1].source, "calendar");
+  assert.equal(parsed[2].quantity, 100);
+  assert.equal(parsed[2].source, "catalog");
+  assert.equal(
+    mandiLineKey({ productId: "custom:ignored-id", customName: " Tricyclazole 75 WP " }),
+    mandiLineKey({ productId: "other-id", customName: "tricyclazole 75 wp" }),
+  );
+
+  const storage = new Map();
+  const fakeStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  let event = null;
+  const first = addToSharedMandiSlip(parsed[0], fakeStorage, (nextEvent) => { event = nextEvent; return true; });
+  assert.equal(first.length, 1);
+  assert.ok(storage.has(MANDI_SLIP_STORAGE_KEY));
+  assert.equal(event?.type, "ayvam-mandi-slip-updated");
+  const second = addToSharedMandiSlip({ ...parsed[0], quantity: 5 }, fakeStorage, () => true);
+  assert.equal(second.length, 1);
+  assert.equal(second[0].quantity, 5);
+  assert.deepEqual(readSharedMandiSlip(fakeStorage), second);
+
+  writeSharedMandiSlip([{ ...parsed[1], quantity: 4 }], fakeStorage, () => true);
+  assert.equal(readSharedMandiSlip(fakeStorage)[0].customName, "Calendar Input");
+});
+
+test("diagnosis treatment matching returns detailed 2-3 options and retailer links", () => {
+  const blast = getRecommendedTreatmentsForDiagnosis("Rice blast caused by Magnaporthe", "rice");
+  assert.ok(blast.detailed.length >= 2 && blast.detailed.length <= 3);
+  assert.deepEqual(blast.treatments, blast.detailed.map((treatment) => treatment.label));
+  assert.ok(blast.detailed.some((treatment) => treatment.kind === "chemical" && treatment.name === "Tricyclazole 75 WP"));
+  assert.ok(blast.detailed.some((treatment) => treatment.kind === "organic" && treatment.name === "Trichoderma Bio-fungicide"));
+  assert.ok(blast.detailed.every((treatment) => treatment.label && treatment.dosage && treatment.productId && treatment.searchQuery));
+
+  const deficiency = getRecommendedTreatmentsForDiagnosis("Nitrogen deficiency with uniform yellowing in maize", "maize");
+  assert.ok(deficiency.detailed.length >= 2);
+  assert.ok(deficiency.detailed.some((treatment) => treatment.kind === "nutrient" && treatment.productId === "urea-46n-50kg"));
+
+  const unknown = getRecommendedTreatmentsForDiagnosis("unrecognized leaf pattern", "banana");
+  assert.equal(unknown.detailed.length, 2);
+  assert.ok(unknown.detailed.every((treatment) => treatment.kind === "organic"));
+
+  const treatment = blast.detailed[0];
+  const links = buildRetailerSearchLinks(treatment.searchQuery, TAGS);
+  assert.ok(links.bighaat.includes("Tricyclazole%2075%20WP%20fungicide"));
+  assert.ok(links.agrostar.includes("ag-01") === false);
+  assert.ok(links.amazon.includes("tag=ayvam-21"));
+  assert.ok(links.flipkart.includes("affid=ayvamfk"));
+  assert.ok(links.iffcoBazar.startsWith("https://www.iffcobazar.in/search?q="));
+  assert.ok(links.gromor.startsWith("https://www.coromandel.biz/search?q="));
+
+  const line = treatmentToMandiLine(treatment, "Rice blast", "rice", 2);
+  assert.equal(line.productId, treatment.productId);
+  assert.equal(line.quantity, 2);
+  assert.equal(line.source, "diagnosis");
+  assert.equal(line.diagnosis, "Rice blast");
+  assert.equal(line.crop, "rice");
+  assert.equal(line.requiresReview, true);
+  if (treatment.productId.startsWith("custom:")) {
+    assert.equal(line.customName, treatment.name);
+    assert.equal(line.customPackSize, "As per label pack");
+  }
 });
 
 test("dealer waitlist href: WhatsApp preferred, mailto fallback", () => {

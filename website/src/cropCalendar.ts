@@ -1,4 +1,8 @@
-export type CropKey = "rice" | "cotton" | "chilli";
+export type CropKey =
+  | "rice" | "cotton" | "chilli"
+  | "maize" | "groundnut" | "tomato"
+  | "wheat" | "sugarcane" | "tur"
+  | "soybean" | "potato" | "banana";
 export type StageId =
   | "landPrep"
   | "germination"
@@ -11,6 +15,15 @@ export const CROP_TOTAL_DAYS: Record<CropKey, number> = {
   rice: 210,
   cotton: 280,
   chilli: 140,
+  maize: 120,
+  groundnut: 110,
+  tomato: 140,
+  wheat: 120,
+  sugarcane: 365,
+  tur: 160,
+  soybean: 100,
+  potato: 90,
+  banana: 330,
 };
 
 // Stage offset windows relative to sowing date (in days).
@@ -66,7 +79,7 @@ export function totalWeeks(crop: CropKey): number {
 }
 
 // Build a deterministic list of tasks (id, stageId, offsetDays) for the given crop.
-export const CROP_TASKS: Record<CropKey, readonly { id: string; stageId: StageId; offsetDays: number }[]> = {
+const LEGACY_CROP_TASKS: Record<string, readonly { id: string; stageId: StageId; offsetDays: number }[]> = {
   rice: [
     { id: "landPrep-1", stageId: "landPrep", offsetDays: 1 },
     { id: "landPrep-2", stageId: "landPrep", offsetDays: 3 },
@@ -116,3 +129,32 @@ export const CROP_TASKS: Record<CropKey, readonly { id: string; stageId: StageId
     { id: "harvest-2", stageId: "harvest", offsetDays: 140 },
   ],
 };
+
+export function buildCropTasks(
+  crop: CropKey,
+): readonly { id: string; stageId: StageId; offsetDays: number }[] {
+  if (LEGACY_CROP_TASKS[crop]) return LEGACY_CROP_TASKS[crop];
+  const total = CROP_TOTAL_DAYS[crop];
+  const at = (offset: number) => Math.min(total, Math.max(0, Math.round(offset)));
+  return [
+    { id: "landPrep-1", stageId: "landPrep", offsetDays: at(1) },
+    { id: "landPrep-2", stageId: "landPrep", offsetDays: at(3) },
+    { id: "landPrep-3", stageId: "landPrep", offsetDays: at(5) },
+    { id: "germ-1", stageId: "germination", offsetDays: at(8) },
+    { id: "germ-2", stageId: "germination", offsetDays: at(18) },
+    { id: "germ-3", stageId: "germination", offsetDays: at(30) },
+    { id: "weed-1", stageId: "weeding", offsetDays: at(40) },
+    { id: "weed-2", stageId: "weeding", offsetDays: at(56) },
+    { id: "weed-3", stageId: "weeding", offsetDays: at(72) },
+    { id: "top-1", stageId: "topDressing", offsetDays: at(95) },
+    { id: "flower-1", stageId: "flowering", offsetDays: at(105) },
+    { id: "flower-2", stageId: "flowering", offsetDays: at(115) },
+    { id: "harvest-1", stageId: "harvest", offsetDays: at(total - 4) },
+    { id: "harvest-2", stageId: "harvest", offsetDays: at(total) },
+  ];
+}
+
+export const CROP_TASKS: Record<CropKey, readonly { id: string; stageId: StageId; offsetDays: number }[]> =
+  Object.fromEntries(
+    (Object.keys(CROP_TOTAL_DAYS) as CropKey[]).map((crop) => [crop, buildCropTasks(crop)]),
+  ) as Record<CropKey, readonly { id: string; stageId: StageId; offsetDays: number }[]>;

@@ -25,17 +25,31 @@ import {
 const LANGUAGES = ["en", "te", "hi", "ta"];
 const SECTIONS = ["symptoms", "prevention", "organic", "chemical"];
 
-test("catalog contains 15 entries across rice, cotton and chilli", () => {
-  assert.equal(LIBRARY_ENTRIES.length, 15);
-  assert.equal(LIBRARY_CROPS.length, 3);
+test("catalog contains 42 entries across 12 crops", () => {
+  assert.equal(LIBRARY_ENTRIES.length, 42);
+  assert.equal(LIBRARY_CROPS.length, 12);
+  const expectedCounts = {
+    rice: 5,
+    cotton: 5,
+    chilli: 5,
+    maize: 3,
+    groundnut: 3,
+    tomato: 3,
+    wheat: 3,
+    sugarcane: 3,
+    tur: 3,
+    soybean: 3,
+    potato: 3,
+    banana: 3,
+  };
   for (const crop of LIBRARY_CROPS) {
     const count = LIBRARY_ENTRIES.filter(
       (entry) => entry.crop === crop
     ).length;
-    assert.equal(count, 5, `expected 5 entries for ${crop}`);
+    assert.equal(count, expectedCounts[crop], `expected entries for ${crop}`);
   }
   const ids = new Set(LIBRARY_ENTRIES.map((entry) => entry.id));
-  assert.equal(ids.size, 15);
+  assert.equal(ids.size, 42);
 });
 
 test("catalog covers pest, disease and deficiency categories", () => {
@@ -47,15 +61,15 @@ test("catalog covers pest, disease and deficiency categories", () => {
   }
   assert.equal(
     LIBRARY_ENTRIES.filter((entry) => entry.category === "pest").length,
-    5
+    14
   );
   assert.equal(
     LIBRARY_ENTRIES.filter((entry) => entry.category === "disease").length,
-    6
+    15
   );
   assert.equal(
     LIBRARY_ENTRIES.filter((entry) => entry.category === "deficiency").length,
-    4
+    13
   );
 });
 
@@ -101,7 +115,7 @@ test("category filtering returns only the selected category", () => {
     category: "disease",
     query: "",
   });
-  assert.equal(diseases.length, 6);
+  assert.equal(diseases.length, 15);
   assert.ok(diseases.every((entry) => entry.category === "disease"));
 });
 
@@ -167,12 +181,12 @@ test("localized search matches names, scientific names and symptoms", () => {
   );
 });
 
-test("all four languages contain complete text for every entry", () => {
+test("English contains complete text for every entry; other languages fall back to English for new entries", () => {
   for (const language of LANGUAGES) {
     const texts = LIBRARY_TEXTS[language];
     assert.ok(texts, `missing language ${language}`);
     for (const meta of LIBRARY_ENTRIES) {
-      const entry = texts[meta.id];
+      const entry = language === "en" ? texts[meta.id] : getEntryText(language, meta.id);
       assert.ok(entry, `${language} missing ${meta.id}`);
       assert.ok(entry.name.trim().length > 0, `${language}/${meta.id} name`);
       assert.ok(
@@ -203,7 +217,7 @@ test("all four languages contain complete text for every entry", () => {
 test("getLibraryEntries returns localized entries with metadata", () => {
   for (const language of LANGUAGES) {
     const entries = getLibraryEntries(language);
-    assert.equal(entries.length, 15);
+    assert.equal(entries.length, 42);
     for (const entry of entries) {
       assert.ok(entry.crop, `${language}/${entry.id} crop`);
       assert.ok(entry.category, `${language}/${entry.id} category`);
@@ -223,6 +237,13 @@ test("fallback to English works for unknown languages and entries", () => {
   const english = getEntryText("en", "rice-blast");
   assert.deepEqual(fallback, english);
   assert.equal(getEntryText("en", "unknown-id"), undefined);
+
+  // New-crop entries are authored in English first; te/hi/ta resolve to EN
+  // until localized guide text lands, while legacy entries stay localized.
+  for (const language of ["te", "hi", "ta"]) {
+    assert.deepEqual(getEntryText(language, "maize-fall-armyworm"), getEntryText("en", "maize-fall-armyworm"));
+    assert.notDeepEqual(getEntryText(language, "rice-blast"), getEntryText("en", "rice-blast"));
+  }
 });
 
 test("UI strings exist for all languages and normalize correctly", () => {
@@ -237,7 +258,7 @@ test("UI strings exist for all languages and normalize correctly", () => {
     assert.ok(strings.searchPlaceholder.trim().length > 0);
     assert.ok(strings.noResultsTitle.trim().length > 0);
     assert.ok(strings.resultsLabel(1).length > 0);
-    assert.ok(strings.resultsLabel(15).length > 0);
+    assert.ok(strings.resultsLabel(42).length > 0);
     assert.equal(LIBRARY_UI_STRINGS[language], strings);
   }
 });

@@ -1,3 +1,9 @@
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
+
 export type MandiLanguage = "en" | "te" | "hi" | "ta";
 export interface MandiUiStrings {
   title: string; subtitle: string; offlineBanner: string; liveLabel: string; cachedLabel: string;
@@ -76,5 +82,17 @@ const TA: MandiUiStrings = {
 };
 const UI: Record<MandiLanguage, MandiUiStrings> = { en: EN, te: TE, hi: HI, ta: TA };
 export function getMandiLanguage(language?: string | null): MandiLanguage { return language === "te" || language === "hi" || language === "ta" ? language : "en"; }
-export function getMandiUiStrings(language?: string | null): MandiUiStrings { return UI[getMandiLanguage(language)]; }
+export function getMandiUiStrings(language?: string | null): MandiUiStrings {
+  const core = UI[getMandiLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN, bundle.mandi) as MandiUiStrings;
+  return {
+    ...merged,
+    resultsLabel: asTemplateFn(
+      (bundle.mandi as Record<string, unknown> | undefined)?.resultsLabel,
+      merged.resultsLabel
+    ),
+  };
+}
 export function getMandiCropLabel(s: MandiUiStrings, crop: string): string { return crop === "rice" ? s.riceLabel : crop === "cotton" ? s.cottonLabel : crop === "chilli" ? s.chilliLabel : s.allLabel; }

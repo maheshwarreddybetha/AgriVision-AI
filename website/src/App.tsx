@@ -12,6 +12,13 @@ import OnboardingWizard, {
 import { useAuth } from "./components/Auth/authContext";
 import type { AuthFarmer } from "./components/Auth/authStorage";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
+import LanguageSelectorModal from "./components/LanguageSelectorModal";
+import {
+  applyDocumentLanguage,
+  getLanguageInfo,
+  getLanguageLabel,
+} from "./i18n/languages.ts";
+import { getGeneratedLocale, mergeLocale } from "./i18n/localize.ts";
 import VoiceDiagnosisModal from "./components/VoiceDiagnosisModal";
 import GuidedLeafCameraModal from "./components/GuidedLeafCameraModal";
 import SoilScanner from "./components/SoilScanner";
@@ -64,6 +71,23 @@ import {
   calculateSoilFertilizerPlan,
   type SoilCardProfile,
 } from "./fertilizerCalculator";
+import {
+  addToSharedMandiSlip,
+  buildRetailerSearchLinks,
+  getRecommendedTreatmentsForDiagnosis,
+  readAffiliateEnv,
+  treatmentToMandiLine,
+  type RecommendedTreatment,
+} from "./agriStore";
+import {
+  convertArea,
+  getAreaLabel,
+  getRegionConfig,
+  getRegionMode,
+  initRegionMode,
+  setRegionMode as persistRegionMode,
+  type RegionMode,
+} from "./regionConfig";
 import "./App.css";
 import "./dark-theme.css";
 
@@ -317,6 +341,10 @@ const translations: Record<Language, Record<string, string>> = {
     mandiPrices: "Mandi Prices",
     sprayIrrigation: "Spray & Irrigation",
     profitCalculator: "Profit Calculator",
+    agriStoreQuickTitle: "Agri Store",
+    agriStoreQuickText: "Buy fertilizers and farm inputs online, or prepare your Mandi Dosage Slip for the fertilizer shop — in one tap.",
+    openAgriStore: "Open Agri Store",
+    mandiDosageSlip: "Mandi Dosage Slip",
 
   },
   as: {
@@ -3689,6 +3717,21 @@ function App() {
   const [activePage, setActivePage] =
     useState("Dashboard");
 
+  const [regionMode, setRegionMode] = useState<RegionMode>(() => {
+    initRegionMode();
+    return getRegionMode();
+  });
+  const regionConfig = getRegionConfig();
+  const regionAreaLabel = getAreaLabel();
+  const toggleRegionMode = () => {
+    const next: RegionMode = regionMode === "india" ? "global" : "india";
+    persistRegionMode(next);
+    setRegionMode(next);
+  };
+
+  const [treatmentSlipMessage, setTreatmentSlipMessage] = useState("");
+  const [showOfflineGuideOnDisease, setShowOfflineGuideOnDisease] = useState(false);
+
   const [mobileMenuOpen, setMobileMenuOpen] =
     useState(false);
 
@@ -3897,6 +3940,8 @@ function App() {
       window.removeEventListener("online", handleOnlineForLogout);
     };
   }, [clearSession, setSession]);
+
+  const [showLanguagePicker, setShowLanguagePicker] = useState(false);
 
   const [chatMessage, setChatMessage] =
     useState("");
@@ -4134,9 +4179,17 @@ function App() {
     soilType: "Unknown / Not Tested",
   });
 
-  const t =
-    translations[language as keyof typeof translations] ||
-    translations.en;
+  const t: Record<string, string> = (() => {
+    const base = translations.en;
+    const langKey = language as keyof typeof translations;
+    const coreTable =
+      translations[langKey] && (["en", "te", "hi", "ta"] as string[]).includes(language)
+        ? { ...base, ...translations[langKey] }
+        : { ...base };
+    const bundle = getGeneratedLocale(language);
+    if (!bundle) return coreTable;
+    return mergeLocale(coreTable, bundle.app) as Record<string, string>;
+  })();
 
   const [currentHour, setCurrentHour] = useState(new Date().getHours());
 
@@ -4298,6 +4351,7 @@ function App() {
       language
     );
     setLanguagePreference(language);
+    applyDocumentLanguage(language);
   }, [language, setLanguagePreference]);
 
   useEffect(() => {
@@ -4916,11 +4970,7 @@ useEffect(() => {
 
   const readAssistantMessage = async (text: string) => {
     setAssistantSpeechError("");
-    const locale =
-      language === "te" ? "te-IN" :
-      language === "hi" ? "hi-IN" :
-      language === "ta" ? "ta-IN" :
-      "en-IN";
+    const locale = getLanguageInfo(language).locale;
     try {
       await speakOfflineText(text, locale);
     } catch (error) {
@@ -5034,10 +5084,10 @@ useEffect(() => {
         aria-label="Agri Store quick access"
       >
         <div>
-          <h2>🛒 Agri Store</h2>
+          <h2>🛒 {t.agriStoreQuickTitle || "Agri Store"}</h2>
           <p>
-            Buy fertilizers and farm inputs online, or prepare your
-            Mandi Dosage Slip for the fertilizer shop — in one tap.
+            {t.agriStoreQuickText ||
+              "Buy fertilizers and farm inputs online, or prepare your Mandi Dosage Slip for the fertilizer shop — in one tap."}
           </p>
         </div>
         <div className="agri-store-quick-actions">
@@ -5048,7 +5098,7 @@ useEffect(() => {
               setActivePage("Agri Store");
             }}
           >
-            Open Agri Store
+            {t.openAgriStore || "Open Agri Store"}
           </button>
           <button
             type="button"
@@ -5057,7 +5107,7 @@ useEffect(() => {
               setActivePage("Agri Store");
             }}
           >
-            Mandi Dosage Slip
+            {t.mandiDosageSlip || "Mandi Dosage Slip"}
           </button>
         </div>
       </section>
@@ -5167,8 +5217,10 @@ useEffect(() => {
             <p>{t.totalArea}</p>
 
             <h3>
-              {totalArea.toFixed(1)}
-              <small> {t.acres}</small>
+              {regionConfig.areaUnit === "hectares"
+                ? convertArea(totalArea, "acres", "hectares").toFixed(1)
+                : totalArea.toFixed(1)}
+              <small> {regionAreaLabel}</small>
             </h3>
 
             <span>
@@ -7729,6 +7781,9 @@ useEffect(() => {
         "Tomato",
         "Soybean",
         "Sugarcane",
+        "Tur (Red Gram)",
+        "Potato",
+        "Banana",
         ...farms.map((farm) => farm.crop).filter(Boolean),
       ])
     );
@@ -7770,6 +7825,41 @@ useEffect(() => {
     const formattedConfidence = hasConfidence
       ? `${Number(numericConfidence.toFixed(2))}%`
       : "";
+
+    const diseaseDiagnosisText = [
+      result.diseaseName,
+      result.disease,
+      result.name,
+      result.summary,
+      Array.isArray(result.symptoms) ? result.symptoms.join(" ") : "",
+      Array.isArray(result.recommendedActions)
+        ? result.recommendedActions.join(" ")
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const recommendedTreatments: RecommendedTreatment[] =
+      diseaseResult && !isUncertainOrNotApplicable && status !== "healthy"
+        ? getRecommendedTreatmentsForDiagnosis(
+            diseaseDiagnosisText,
+            selectedCrop,
+          ).detailed
+        : [];
+    const affiliateConfig = readAffiliateEnv();
+    const addTreatmentToSlip = (treatment: RecommendedTreatment) => {
+      addToSharedMandiSlip(
+        treatmentToMandiLine(
+          treatment,
+          String(result.diseaseName || result.disease || result.name || ""),
+          selectedCrop,
+          1,
+        ),
+      );
+      setTreatmentSlipMessage(
+        `${treatment.name} added to your Mandi Dosage Slip (Agri Store → Mandi Dosage Slip).`,
+      );
+      window.setTimeout(() => setTreatmentSlipMessage(""), 4000);
+    };
     return (
       <section
         className="disease-page"
@@ -8003,7 +8093,21 @@ useEffect(() => {
               >
                 🎙️ Describe symptoms by voice
               </button>
+              <button
+                type="button"
+                onClick={() => setShowOfflineGuideOnDisease((v) => !v)}
+                aria-expanded={showOfflineGuideOnDisease}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold transition hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
+              >
+                📴 {showOfflineGuideOnDisease ? "Hide offline guide" : "Offline crop guide (pests & diseases)"}
+              </button>
             </div>
+
+            {showOfflineGuideOnDisease && (
+              <div style={{ marginBottom: "16px" }}>
+                <CropLibrary language={language} />
+              </div>
+            )}
 
             {!diseaseImagePreview ? (
               <label
@@ -8450,6 +8554,87 @@ useEffect(() => {
                     >
                       {isUncertainOrNotApplicable ? "⚠️ " : "ℹ️ "}
                       {String(result.summary)}
+                    </div>
+                  )}
+
+                  {recommendedTreatments.length > 0 && (
+                    <div
+                      style={{
+                        marginBottom: "16px",
+                        padding: "14px 16px",
+                        borderRadius: "12px",
+                        background: "rgba(22, 163, 74, 0.07)",
+                        border: "1px solid rgba(22, 163, 74, 0.25)",
+                      }}
+                    >
+                      <h4 style={{ margin: "0 0 10px" }}>
+                        🧾 Recommended Treatments &amp; Inputs
+                      </h4>
+                      <p style={{ fontSize: "12px", opacity: 0.75, margin: "0 0 12px" }}>
+                        Confirm the diagnosis with a local agriculture officer/KVK and always use the product label rate. Tap “Add Dose to Mandi Dosage Slip” to carry the dose to your Agri Store slip, or order from a retailer below.
+                      </p>
+                      {treatmentSlipMessage && (
+                        <p role="status" style={{ fontSize: "12px", fontWeight: 600, color: "#047857", margin: "0 0 10px" }}>
+                          ✓ {treatmentSlipMessage}
+                        </p>
+                      )}
+                      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "12px" }}>
+                        {recommendedTreatments.map((treatment) => {
+                          const links = buildRetailerSearchLinks(
+                            treatment.searchQuery,
+                            affiliateConfig,
+                          );
+                          const kindBadge =
+                            treatment.kind === "organic"
+                              ? "🌿 Organic"
+                              : treatment.kind === "nutrient"
+                                ? "🧪 Nutrient"
+                                : "🧴 Chemical";
+                          return (
+                            <li
+                              key={treatment.productId}
+                              style={{
+                                padding: "10px 12px",
+                                borderRadius: "10px",
+                                background: "rgba(255,255,255,0.65)",
+                                border: "1px solid rgba(22, 163, 74, 0.18)",
+                              }}
+                            >
+                              <strong style={{ fontSize: "14px" }}>{treatment.name}</strong>{" "}
+                              <span style={{ fontSize: "11px", fontWeight: 700, opacity: 0.8 }}>
+                                {kindBadge}
+                              </span>
+                              <div style={{ fontSize: "12px", opacity: 0.85, marginTop: "3px" }}>
+                                {treatment.label}
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "8px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => addTreatmentToSlip(treatment)}
+                                  style={{
+                                    padding: "6px 12px",
+                                    borderRadius: "8px",
+                                    background: "#047857",
+                                    color: "#fff",
+                                    fontSize: "12px",
+                                    fontWeight: 700,
+                                    border: "none",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  🧾 Add Dose to Mandi Dosage Slip
+                                </button>
+                                <a href={links.bighaat} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>BigHaat</a>
+                                <a href={links.agrostar} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>AgroStar</a>
+                                <a href={links.amazon} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>Amazon</a>
+                                <a href={links.flipkart} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>Flipkart</a>
+                                <a href={links.iffcoBazar} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>IFFCO Bazar</a>
+                                <a href={links.gromor} target="_blank" rel="noopener noreferrer" style={{ fontSize: "12px", fontWeight: 600 }}>Coromandel Gromor</a>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                   )}
 
@@ -10714,28 +10899,34 @@ const renderWeatherPage = () => {
           </div>
 
           <div className="topbar-right">
-            <label
+            <button
+              type="button"
               className="language-selector"
               title={t.language}
+              aria-label={t.language}
+              onClick={() => setShowLanguagePicker(true)}
             >
-              🌐
+              🌐 {getLanguageLabel(language)}
+            </button>
 
-              <select
-                value={language}
-                onChange={(event) =>
-                  setLanguage(
-                    event.target
-                      .value as Language
-                  )
-                }
-              >
-                {languageOptions.map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <button
+              className="theme-toggle-button"
+              type="button"
+              title={
+                regionMode === "india"
+                  ? "Region: India — tap for Global units"
+                  : "Region: Global — tap for India units"
+              }
+              aria-label={
+                regionMode === "india"
+                  ? "Region India active. Switch to Global."
+                  : "Region Global active. Switch to India."
+              }
+              aria-pressed={regionMode === "global"}
+              onClick={toggleRegionMode}
+            >
+              {regionMode === "india" ? "🇮🇳 ₹ · Acres" : "🌍 $ · Hectares"}
+            </button>
 
             <button
               className="theme-toggle-button"
@@ -11733,19 +11924,18 @@ const renderWeatherPage = () => {
         onCapture={selectDiseaseImageFile}
         onFallbackUpload={() => diseaseFileInputRef.current?.click()}
       />
+      <LanguageSelectorModal
+        open={showLanguagePicker}
+        value={language}
+        darkMode={darkMode}
+        onClose={() => setShowLanguagePicker(false)}
+        onSelect={(nextLanguage) => setLanguage(nextLanguage as Language)}
+      />
       <VoiceDiagnosisModal
         key={language}
         open={isVoiceDiagnosisOpen}
         darkMode={darkMode}
-        language={
-          language === "te"
-            ? "te-IN"
-            : language === "hi"
-              ? "hi-IN"
-              : language === "ta"
-                ? "ta-IN"
-                : "en-IN"
-        }
+        language={getLanguageInfo(language).locale as "en-IN"}
         onClose={() => setIsVoiceDiagnosisOpen(false)}
         onUseSymptoms={applyVoiceSymptoms}
       />

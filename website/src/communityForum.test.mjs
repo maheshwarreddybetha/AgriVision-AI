@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildCommunityQuery,
+  COMMUNITY_CROPS,
   computeResizeDimensions,
   filterCommunityPosts,
   formatLocation,
@@ -13,8 +14,19 @@ import { getCommunityUiStrings, getCropLabel } from "./communityForumUiText.ts";
 test("normalizeCrop maps aliases and defaults to other", () => {
   assert.equal(normalizeCrop("Rice"), "rice");
   assert.equal(normalizeCrop("chili"), "chilli");
-  assert.equal(normalizeCrop("wheat"), "other");
+  assert.equal(normalizeCrop("paddy"), "rice");
+  assert.equal(normalizeCrop("corn"), "maize");
+  assert.equal(normalizeCrop("peanut"), "groundnut");
+  assert.equal(normalizeCrop("arhar"), "tur");
+  assert.equal(normalizeCrop("tuvar"), "tur");
+  assert.equal(normalizeCrop("red gram"), "tur");
+  assert.equal(normalizeCrop("sugar cane"), "sugarcane");
+  assert.equal(normalizeCrop("wheat"), "wheat");
+  assert.equal(normalizeCrop("banana"), "banana");
   assert.equal(normalizeCrop(undefined), "other");
+  assert.equal(normalizeCrop("quinoa"), "other");
+  assert.equal(COMMUNITY_CROPS.length, 13);
+  assert.ok(COMMUNITY_CROPS.includes("other"));
 });
 
 test("parseCommunityPosts drops invalid rows, sorts newest first", () => {
@@ -66,7 +78,17 @@ test("i18n: all four languages present, fallback to en", () => {
     assert.ok(s.title.length > 0, lang);
     assert.ok(s.postReplyLabel.length > 0, lang);
     assert.equal(getCropLabel(s, "rice"), s.riceLabel);
+    assert.equal(getCropLabel(s, "cotton"), s.cottonLabel);
+    assert.equal(getCropLabel(s, "chilli"), s.chilliLabel);
+    assert.equal(getCropLabel(s, "other"), s.otherLabel);
+    assert.ok(getCropLabel(s, "maize").length > 0, `${lang}/maize`);
+    assert.ok(getCropLabel(s, "tur").length > 0, `${lang}/tur`);
+    assert.ok(getCropLabel(s, "banana").length > 0, `${lang}/banana`);
   }
   assert.equal(getCommunityUiStrings("fr").title, getCommunityUiStrings("en").title);
   assert.notEqual(getCommunityUiStrings("te").title, getCommunityUiStrings("en").title);
+  assert.equal(getCropLabel(getCommunityUiStrings("en"), "maize"), "Maize");
+  assert.equal(getCropLabel(getCommunityUiStrings("en"), "tur"), "Tur (Red Gram)");
+  assert.equal(getCropLabel(getCommunityUiStrings("en"), "banana"), "Banana");
+  assert.equal(getCropLabel(getCommunityUiStrings("en"), "quinoa"), "Other");
 });

@@ -1,3 +1,9 @@
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
+
 export type LibraryLanguage = "en" | "te" | "hi" | "ta";
 
 export interface CropLibraryUiStrings {
@@ -198,5 +204,15 @@ export function normalizeLibraryLanguage(language?: string): LibraryLanguage {
 }
 
 export function getLibraryUiStrings(language?: string): CropLibraryUiStrings {
-  return LIBRARY_UI_STRINGS[normalizeLibraryLanguage(language)];
+  const core = LIBRARY_UI_STRINGS[normalizeLibraryLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN_STRINGS, bundle.library) as CropLibraryUiStrings;
+  return {
+    ...merged,
+    resultsLabel: asTemplateFn(
+      (bundle.library as Record<string, unknown> | undefined)?.resultsLabel,
+      merged.resultsLabel
+    ),
+  };
 }

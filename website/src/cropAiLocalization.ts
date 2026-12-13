@@ -1,5 +1,7 @@
-// Crop AI localization (en/te/hi/ta). English strings in cropData.js are keys;
-// unknown values pass through unchanged.
+// Crop AI localization (en/te/hi/ta hand-written; the other 19 Scheduled
+// Languages are overlaid from generated bundles — see ./i18n/localize.ts).
+// English strings in cropData.js are keys; unknown values pass through unchanged.
+import { getGeneratedLocale } from "./i18n/localize.ts";
 export function normalizeCropLanguage(language?: string): "en" | "te" | "hi" | "ta" {
 const v = String(language || "en").trim().toLowerCase().split("-")[0];
 return v === "te" || v === "hi" || v === "ta" ? v : "en";
@@ -39,11 +41,34 @@ te: { Cereal: "తృణధాన్యం", "Commercial Crop": "వాణిజ
 hi: { Cereal: "अनाज", "Commercial Crop": "व्यावसायिक फसल", Fodder: "चारा", Fruit: "फल", Millet: "बाजरा वर्ग", Oilseed: "तिलहन", Pulse: "दलहन", "Pulse / Vegetable": "दलहन / सब्ज़ी", Spice: "मसाला", "Tuber Crop": "कंद फसल", Vegetable: "सब्ज़ी", "Vegetable / Tree Crop": "सब्ज़ी / वृक्ष फसल" },
 ta: { Cereal: "தானியம்", "Commercial Crop": "வணிகப் பயிர்", Fodder: "தீவனம்", Fruit: "பழம்", Millet: "சிறுதானியம்", Oilseed: "எண்ணெய் வித்து", Pulse: "பயறு வகை", "Pulse / Vegetable": "பயறு / காய்கறி", Spice: "வாசனைப் பொருள்", "Tuber Crop": "கிழங்குப் பயிர்", Vegetable: "காய்கறி", "Vegetable / Tree Crop": "காய்கறி / மரப் பயிர்" },
 };
+export const __dictSectionByTable = new WeakMap<object, string>();
 export const dictFor = (table: any, language: string, value: any): any => {
 if (!value) return value;
+const section = __dictSectionByTable.get(table);
+if (section) {
+  const bundle = getGeneratedLocale(String(language || "en").trim().toLowerCase().split("-")[0]);
+  const gen = bundle && (bundle as any).cropDicts ? (bundle as any).cropDicts[section] : undefined;
+  if (
+    gen &&
+    typeof gen === "object" &&
+    !Array.isArray(gen) &&
+    Object.prototype.hasOwnProperty.call(gen, value) &&
+    typeof gen[value] === "string" &&
+    gen[value].trim() !== ""
+  ) {
+    return gen[value];
+  }
+}
 const d = table[language];
 return d && Object.prototype.hasOwnProperty.call(d, value) ? d[value] : value;
 };
+__dictSectionByTable.set(CROP_NAMES, "names");
+__dictSectionByTable.set(SOIL_NAMES, "soils");
+__dictSectionByTable.set(SEASON_NAMES, "seasons");
+__dictSectionByTable.set(WATER_CLASS_NAMES, "waterClasses");
+__dictSectionByTable.set(DISEASE_NAMES, "diseases");
+__dictSectionByTable.set(PEST_NAMES, "pests");
+__dictSectionByTable.set(CATEGORY_NAMES, "categories");
 export function localizeCropName(crop: any, language: string): any {
 if (!crop) return crop;
 return { ...crop, name: dictFor(CROP_NAMES, language, crop.name) || crop.name };
@@ -242,11 +267,41 @@ export const REASON_KEYS: Record<string, any> = {
 "The crop does not match the selected crop category.": "categoryMismatch",
 "Soil NPK information was supplied for farm planning.": "npkSupplied",
 };
+const __bundleForLang = (language: any) =>
+  getGeneratedLocale(String(language || "en").trim().toLowerCase().split("-")[0]);
+const __rawLang = (language: any) =>
+  String(language || "en").trim().toLowerCase().split("-")[0];
+export const __generatedReasonsEarly = (language: any): any => {
+  const bundle = __bundleForLang(language);
+  const gen = bundle && (bundle as any).cropAiReasons;
+  return gen && typeof gen === "object"
+    ? gen
+    : (REASON_TEMPLATES as Record<string, any>)[__rawLang(language)] ||
+      REASON_TEMPLATES.en;
+};
+export const __generatedWaterImpactsEarly = (language: any): any => {
+  const bundle = __bundleForLang(language);
+  const gen = bundle && (bundle as any).cropAiWaterImpacts;
+  return gen && typeof gen === "object"
+    ? gen
+    : WATER_IMPACT_TEMPLATES[__rawLang(language)] ||
+      WATER_IMPACT_TEMPLATES.en;
+};
+export const __generatedNextStepsEarly = (language: any): any => {
+  const bundle = __bundleForLang(language);
+  const gen = bundle && (bundle as any).cropAiNextSteps;
+  if (Array.isArray(gen) && gen.length === NEXT_STEPS.en.length) return gen;
+  return NEXT_STEPS[__rawLang(language)] || NEXT_STEPS.en;
+};
 export function localizeReasonSentence(sentence: any, language: string): any {
 if (language === "en" || !sentence) return sentence;
-const tpl = REASON_TEMPLATES[language];
+const tpl = __generatedReasonsEarly(language);
 const rain = String(sentence).match(/^Today's rain probability is (-?\d+(?:\.\d+)?)%\.$/);
-if (rain && tpl && tpl.rainProbability) return tpl.rainProbability(rain[1]);
+if (rain && tpl && tpl.rainProbability) {
+  return typeof tpl.rainProbability === "function"
+    ? tpl.rainProbability(rain[1])
+    : String(tpl.rainProbability).replace(/\{0\}/g, rain[1]);
+}
 const key = REASON_KEYS[sentence];
 const value = key && tpl ? tpl[key] : undefined;
 return typeof value === "string" ? value : sentence;
@@ -274,7 +329,8 @@ export const WATER_IMPACT_KEYS: Record<string, any> = {
 export function localizeWaterImpact(text: any, language: string): any {
 if (language === "en" || !text) return text;
 const key = WATER_IMPACT_KEYS[text];
-const value = key ? WATER_IMPACT_TEMPLATES[language] && WATER_IMPACT_TEMPLATES[language][key] : undefined;
+const templates = __generatedWaterImpactsEarly(language);
+const value = key ? templates && templates[key] : undefined;
 return value || text;
 }
 export const NEXT_STEPS: Record<string, any> = {
@@ -309,16 +365,19 @@ ta: [
 };
 export function localizeNextSteps(steps: any, language: string): any {
 if (language === "en" || !Array.isArray(steps)) return steps;
+const localized = __generatedNextStepsEarly(language);
 return steps.map((s: any) => {
 const i = NEXT_STEPS.en.indexOf(String(s));
-return i >= 0 ? NEXT_STEPS[language][i] : s;
+return i >= 0 ? localized[i] || s : s;
 });
 }
 export function localizeDurationText(text: any, language: string): any {
 if (language === "en" || !text) return text;
-const months = { te: "నెలలు", hi: "महीने", ta: "மாதங்கள்" }[language];
-const years = { te: "సంవత్సరాలు", hi: "वर्ष", ta: "ஆண்டுகள்" }[language];
-const days = { te: "రోజులు", hi: "दिन", ta: "நாட்கள்" }[language];
+const bundle = __bundleFor(language);
+const genUnits = bundle && (bundle as any).cropAiDurationUnits;
+const months = (genUnits && genUnits.months) || { te: "నెలలు", hi: "महीने", ta: "மாதங்கள்" }[language] || "months";
+const years = (genUnits && genUnits.years) || { te: "సంవత్సరాలు", hi: "वर्ष", ta: "ஆண்டுகள்" }[language] || "years";
+const days = (genUnits && genUnits.days) || { te: "రోజులు", hi: "दिन", ta: "நாட்கள்" }[language] || "days";
 let out = String(text);
 if (language === "te") {
 out = out
@@ -513,10 +572,67 @@ let out = String(text);
 for (const pair of IRRIGATION_FRAGMENTS[language] || []) out = out.split(pair[0]).join(pair[1]);
 return out;
 }
+const __bundleFor = (language: any) =>
+  getGeneratedLocale(String(language || "en").trim().toLowerCase().split("-")[0]);
+export const __generatedDict = (
+  table: any,
+  language: any,
+  section: string,
+  value: any
+): any => {
+  const bundle = __bundleFor(language);
+  const gen = bundle && (bundle as any).cropDicts
+    ? (bundle as any).cropDicts[section]
+    : undefined;
+  if (gen && typeof gen === "object" && Object.prototype.hasOwnProperty.call(gen, value)) {
+    return gen[value];
+  }
+  return dictFor(table, language, value);
+};
+export const __templatedAdvice = (language: any): any => {
+  const bundle = __bundleFor(language);
+  const genBundle = bundle && (bundle as any).cropAiAdvice;
+  const base = ADVICE_TEMPLATES.en;
+  if (!genBundle) return base;
+  const out: any = { ...base };
+  for (const [key, val] of Object.entries(genBundle)) {
+    if (typeof val === "string" && val.trim() !== "") {
+      out[key] =
+        typeof base[key] === "function"
+          ? (...args: any[]) =>
+              (val as string).replace(/\{0\}/g, String(args[0] ?? ""))
+          : val;
+    }
+  }
+  return out;
+};
+export const __generatedReasons = (language: any): any => {
+  const bundle = __bundleFor(language);
+  const gen = bundle && (bundle as any).cropAiReasons;
+  return gen && typeof gen === "object"
+    ? gen
+    : (REASON_TEMPLATES as Record<string, any>)[__rawLang(language)] ||
+      REASON_TEMPLATES.en;
+};
+export const __generatedWaterImpacts = (language: any): any => {
+  const bundle = __bundleFor(language);
+  const gen = bundle && (bundle as any).cropAiWaterImpacts;
+  return gen && typeof gen === "object"
+    ? gen
+    : WATER_IMPACT_TEMPLATES[__rawLang(language)] ||
+      WATER_IMPACT_TEMPLATES.en;
+};
+export const __generatedNextSteps = (language: any): any => {
+  const bundle = __bundleFor(language);
+  const gen = bundle && (bundle as any).cropAiNextSteps;
+  if (Array.isArray(gen) && gen.length === NEXT_STEPS.en.length) return gen;
+  return NEXT_STEPS[__rawLang(language)] || NEXT_STEPS.en;
+};
 const listOf = (items: any, pick: any) => (items || []).map(pick).join(", ");
 export function localizeRecommendation(item: any, language?: string): any {
-const code = normalizeCropLanguage(language);
-const t = ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
+const rawLanguage = String(language || "en").trim().toLowerCase().split("-")[0];
+const code = rawLanguage;
+const t = __bundleFor(language) && code === "en" ? __templatedAdvice(language) : ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
 if (!item.crop) {
   // Already-localized backend item (has cropNameEn but no raw crop object).
   // Translate any fields still holding English template text; localized
@@ -565,9 +681,10 @@ if (!item.crop) {
       : item.irrigation,
     mainRisks: Array.isArray(item.mainRisks)
       ? item.mainRisks.map((r: string) =>
-          Object.prototype.hasOwnProperty.call(DISEASE_NAMES[code] || {}, r)
-            ? dictFor(DISEASE_NAMES, code, r)
-            : dictFor(PEST_NAMES, code, r)
+          Object.prototype.hasOwnProperty.call(DISEASE_NAMES[code] || {}, r) ||
+          __generatedDict(DISEASE_NAMES, rawLanguage, "diseases", r) !== r
+            ? __generatedDict(DISEASE_NAMES, rawLanguage, "diseases", r)
+            : __generatedDict(PEST_NAMES, rawLanguage, "pests", r)
         )
       : item.mainRisks,
     waterImpact: localizeWaterImpact(item.waterImpact, code),
@@ -597,8 +714,8 @@ const waterFit = crop.waterRequirement
 const duration = crop.growthDuration ? localizeDurationText(crop.growthDuration, code) : t.notSpecified;
 const irrigation = crop.irrigation ? localizeIrrigationText(crop.irrigation, code) : t.followCropIrrigation;
 const mainRisks = [
-...((crop.majorDiseases || []).slice(0, 3).map((d: any) => dictFor(DISEASE_NAMES, code, d))),
-...((crop.majorPests || []).slice(0, 2).map((p: any) => dictFor(PEST_NAMES, code, p))),
+...((crop.majorDiseases || []).slice(0, 3).map((d: any) => __generatedDict(DISEASE_NAMES, rawLanguage, "diseases", d))),
+...((crop.majorPests || []).slice(0, 2).map((p: any) => __generatedDict(PEST_NAMES, rawLanguage, "pests", p))),
 ];
 return {
 rank: item.rank,
@@ -622,7 +739,7 @@ nextSteps: localizeNextSteps(item.nextSteps, code),
 }
 export function localizeAdvice(opts: any, language?: string): any {
 const code = normalizeCropLanguage(language);
-const t = ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
+const t = __bundleFor(language) && code === "en" ? __templatedAdvice(language) : ADVICE_TEMPLATES[code] || ADVICE_TEMPLATES.en;
 return {
 overallAdvice: opts.hasRecommendations ? t.overallTop(opts.topCropName) : t.overallNone,
 scoringModel: t.scoringModel,
@@ -631,9 +748,10 @@ weatherAdvice: opts.weatherAvailable ? t.weatherAvailable : t.weatherUnavailable
 importantNote: t.importantNote,
 };
 }
-export const localizeCropCategory = (v: string, l?: string): string => dictFor(CATEGORY_NAMES, normalizeCropLanguage(l), v);
-export const localizeSoilName = (v: string, l?: string): string => dictFor(SOIL_NAMES, normalizeCropLanguage(l), v);
-export const localizeSeasonName = (v: string, l?: string): string => dictFor(SEASON_NAMES, normalizeCropLanguage(l), v);
-export const localizeWaterClass = (v: string, l?: string): string => dictFor(WATER_CLASS_NAMES, normalizeCropLanguage(l), v);
-export const localizeDiseaseName = (v: string, l?: string): string => dictFor(DISEASE_NAMES, normalizeCropLanguage(l), v);
-export const localizePestName = (v: string, l?: string): string => dictFor(PEST_NAMES, normalizeCropLanguage(l), v);
+const __raw = (l?: string) => String(l || "en").trim().toLowerCase().split("-")[0];
+export const localizeCropCategory = (v: string, l?: string): string => dictFor(CATEGORY_NAMES, __raw(l), v);
+export const localizeSoilName = (v: string, l?: string): string => dictFor(SOIL_NAMES, __raw(l), v);
+export const localizeSeasonName = (v: string, l?: string): string => dictFor(SEASON_NAMES, __raw(l), v);
+export const localizeWaterClass = (v: string, l?: string): string => dictFor(WATER_CLASS_NAMES, __raw(l), v);
+export const localizeDiseaseName = (v: string, l?: string): string => dictFor(DISEASE_NAMES, __raw(l), v);
+export const localizePestName = (v: string, l?: string): string => dictFor(PEST_NAMES, __raw(l), v);

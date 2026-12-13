@@ -27,11 +27,27 @@ export interface CommunityPost {
 }
 
 export const COMMUNITY_CACHE_KEY = "ayvam-community-posts-v1";
-export const COMMUNITY_CROPS: CommunityCrop[] = ["rice", "cotton", "chilli", "other"];
+export const COMMUNITY_CROPS: CommunityCrop[] = [
+  "rice", "cotton", "chilli", "maize", "groundnut", "tomato",
+  "wheat", "sugarcane", "tur", "soybean", "potato", "banana", "other",
+];
+
+const COMMUNITY_CROP_ALIASES: Record<string, CommunityCrop> = {
+  chili: "chilli",
+  chilly: "chilli",
+  paddy: "rice",
+  corn: "maize",
+  peanut: "groundnut",
+  arhar: "tur",
+  tuvar: "tur",
+  "red gram": "tur",
+  redgram: "tur",
+  "sugar cane": "sugarcane",
+};
 
 export function normalizeCrop(value: unknown): CommunityCrop {
   const c = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (c === "chili") return "chilli";
+  if (COMMUNITY_CROP_ALIASES[c]) return COMMUNITY_CROP_ALIASES[c];
   return (COMMUNITY_CROPS as string[]).includes(c) ? (c as CommunityCrop) : "other";
 }
 

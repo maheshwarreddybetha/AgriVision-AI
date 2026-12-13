@@ -1,3 +1,5 @@
+import { getGeneratedLocale, mergeLocale } from "./i18n/localize.ts";
+
 export type CropAiLanguage = "en" | "te" | "hi" | "ta";
 
 export interface CropAiUiStrings {
@@ -244,5 +246,8 @@ export function normalizeCropAiLanguage(language?: string): CropAiLanguage {
 }
 
 export function getCropAiUiStrings(language?: string): CropAiUiStrings {
-  return CROP_AI_UI_STRINGS[normalizeCropAiLanguage(language)];
+  const core = CROP_AI_UI_STRINGS[normalizeCropAiLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  return mergeLocale(CROP_AI_UI_STRINGS.en, bundle.cropAiUi) as CropAiUiStrings;
 }

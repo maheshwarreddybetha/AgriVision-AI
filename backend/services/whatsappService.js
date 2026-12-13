@@ -2,6 +2,49 @@ const {
   WhatsAppServiceError,
   createWhatsAppService: createProviderService,
 } = require("../whatsappService");
+const { normalizeLanguageCode } = require("../languageRegistry");
+
+function loadWhatsappBundles() {
+  try {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const file = path.join(
+      __dirname,
+      "..",
+      "..",
+      "website",
+      "src",
+      "i18n",
+      "generatedLocales.ts"
+    );
+    const text = fs.readFileSync(file, "utf8");
+    const start = text.indexOf("{\n");
+    const end = text.lastIndexOf("\n};");
+    if (start < 0 || end <= start) return {};
+    // end points at the "\n" before the root "}"; +2 includes that "}".
+    return JSON.parse(text.slice(start, end + 2));
+  } catch {
+    return {};
+  }
+}
+const GENERATED_WHATSAPP = {};
+for (const [code, bundle] of Object.entries(loadWhatsappBundles())) {
+  if (bundle && bundle.whatsapp && typeof bundle.whatsapp === "object") {
+    // Generated bundles sometimes carry a literal "\\n" two-character
+    // sequence instead of a newline; normalize to a real newline.
+    const normalized = {};
+    for (const [key, value] of Object.entries(bundle.whatsapp)) {
+      normalized[key] =
+        typeof value === "string" ? value.replaceAll("\\n", "\n") : value;
+    }
+    GENERATED_WHATSAPP[code] = normalized;
+  }
+}
+const fillWhatsappTemplate = (template, values) =>
+  String(template).replace(/\{(\d+)\}/g, (_m, i) => {
+    const v = values[Number(i)];
+    return v === undefined || v === null ? "" : String(v);
+  });
 
 const LANGUAGE_TEMPLATES = {
   en: {
@@ -109,9 +152,44 @@ function localizeTerm(language, value) {
 }
 
 function createLocalizedAlertMessage({ language, type, details = {} }) {
-  const selectedLanguage = Object.hasOwn(LANGUAGE_TEMPLATES, language)
-    ? language
-    : "en";
+  const selectedLanguage = normalizeLanguageCode(language);
+  const generated = GENERATED_WHATSAPP[selectedLanguage];
+  if (generated && !Object.hasOwn(LANGUAGE_TEMPLATES, selectedLanguage)) {
+    const resolved0 = {
+      farm: "your farm",
+      crop: "crop",
+      disease: "disease",
+      count: 0,
+      alertType: "pre_spray_rain",
+      ...details,
+    };
+    if (selectedLanguage !== "en") {
+      resolved0.crop = localizeTerm(selectedLanguage, resolved0.crop);
+      resolved0.disease = localizeTerm(selectedLanguage, resolved0.disease);
+    }
+    const tpl =
+      type === "weather"
+        ? resolved0.alertType === "humidity_disease_risk"
+          ? generated.weatherHumidity
+          : generated.weatherRain
+        : type === "outbreak"
+          ? generated.outbreak
+          : type === "test"
+            ? generated.test
+            : undefined;
+    if (typeof tpl === "string" && tpl.trim() !== "") {
+      return fillWhatsappTemplate(tpl, [
+        resolved0.farm,
+        resolved0.crop,
+        resolved0.disease,
+        resolved0.count,
+      ]);
+    }
+    throw new WhatsAppServiceError(
+      "UNKNOWN_ALERT_TEMPLATE",
+      "Choose a supported localized WhatsApp alert template."
+    );
+  }
   const template = LANGUAGE_TEMPLATES[selectedLanguage][type];
   if (!template) {
     throw new WhatsAppServiceError(
@@ -160,6 +238,11 @@ function createAlertWhatsAppService(options = {}) {
 }
 
 module.exports = {
+  GENERATED_WHATSAPP,
+  SUPPORTED_ALERT_LANGUAGES: new Set([
+    ...Object.keys(LANGUAGE_TEMPLATES),
+    ...Object.keys(GENERATED_WHATSAPP),
+  ]),
   LANGUAGE_TEMPLATES,
   createAlertWhatsAppService,
   createLocalizedAlertMessage,

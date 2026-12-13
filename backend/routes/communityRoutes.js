@@ -10,9 +10,22 @@ function trimStr(v, max) {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
 
+const CROP_ALIASES = {
+  chili: "chilli",
+  chilly: "chilli",
+  paddy: "rice",
+  corn: "maize",
+  peanut: "groundnut",
+  arhar: "tur",
+  tuvar: "tur",
+  "red gram": "tur",
+  redgram: "tur",
+  "sugar cane": "sugarcane",
+};
+
 function normalizeCrop(v) {
   const c = typeof v === "string" ? v.trim().toLowerCase() : "";
-  if (c === "chili") return "chilli";
+  if (CROP_ALIASES[c]) return CROP_ALIASES[c];
   return CROPS.includes(c) ? c : "";
 }
 

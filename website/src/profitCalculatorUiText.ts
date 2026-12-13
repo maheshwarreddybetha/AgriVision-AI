@@ -1,4 +1,10 @@
 import type { CostKey, SensitivityKey, BenchmarkScenario } from "./profitCalculator";
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
+
 export type ProfitLanguage = "en" | "te" | "hi" | "ta";
 export interface ProfitUiStrings {
   title: string; subtitle: string; farmLabel: string; cropLabel: string; areaLabel: string;
@@ -39,7 +45,19 @@ const EN: ProfitUiStrings = {
   noFarmHint: "Add a farm to auto-fill crop and area, or choose a crop below.", resetButton: "Reset to Defaults",
 };
 export function getProfitLanguage(language?: string | null): ProfitLanguage { return language === "te" || language === "hi" || language === "ta" ? language : "en"; }
-export function getProfitUiStrings(language?: string | null): ProfitUiStrings { return UI[getProfitLanguage(language)]; }
+export function getProfitUiStrings(language?: string | null): ProfitUiStrings {
+  const core = UI[getProfitLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN, bundle.profit) as ProfitUiStrings;
+  return {
+    ...merged,
+    mandiLoadedText: asTemplateFn(
+      (bundle.profit as Record<string, unknown> | undefined)?.mandiLoadedText,
+      merged.mandiLoadedText
+    ),
+  };
+}
 export function getProfitCostLabel(s: ProfitUiStrings, k: CostKey): string {
   const m: Record<CostKey, string> = { seeds: s.seedsLabel, fertilizer: s.fertilizerLabel, protection: s.protectionLabel, irrigation: s.irrigationCostLabel, labor: s.laborLabel, transport: s.transportLabel };
   return m[k] || s.otherLabel;

@@ -1,6 +1,15 @@
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
+
 export type CommunityLanguage = "en" | "te" | "hi" | "ta";
 
-export type CommunityCrop = "rice" | "cotton" | "chilli" | "other";
+export type CommunityCrop =
+  | "rice" | "cotton" | "chilli" | "maize" | "groundnut" | "tomato"
+  | "wheat" | "sugarcane" | "tur" | "soybean" | "potato" | "banana"
+  | "other";
 
 export interface CommunityUiStrings {
   title: string;
@@ -279,14 +288,49 @@ export function getCommunityLanguage(language?: string | null): CommunityLanguag
 }
 
 export function getCommunityUiStrings(language?: string | null): CommunityUiStrings {
-  return UI_STRINGS[getCommunityLanguage(language)];
+  const core = UI_STRINGS[getCommunityLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN, bundle.community) as CommunityUiStrings;
+  return {
+    ...merged,
+    repliesLabel: asTemplateFn(
+      (bundle.community as Record<string, unknown> | undefined)?.repliesLabel,
+      merged.repliesLabel
+    ),
+    resultsLabel: asTemplateFn(
+      (bundle.community as Record<string, unknown> | undefined)?.resultsLabel,
+      merged.resultsLabel
+    ),
+  };
 }
+
+const EXTRA_CROP_LABELS: Record<string, { en: string; te: string; hi: string; ta: string }> = {
+  maize: { en: "Maize", te: "మొక్కజొన్న", hi: "मक्का", ta: "மக்காச்சோளம்" },
+  groundnut: { en: "Groundnut", te: "వేరుశెనగ", hi: "मूंगफली", ta: "நிலக்கடலை" },
+  tomato: { en: "Tomato", te: "టమోటా", hi: "टमाटर", ta: "தக்காளி" },
+  wheat: { en: "Wheat", te: "గోధుమ", hi: "गेहूँ", ta: "கோதுமை" },
+  sugarcane: { en: "Sugarcane", te: "చెరకు", hi: "गन्ना", ta: "கரும்பு" },
+  tur: { en: "Tur (Red Gram)", te: "కందులు", hi: "अरहर (तुअर)", ta: "துவரை" },
+  soybean: { en: "Soybean", te: "సోయాబీన్", hi: "सोयाबीन", ta: "சோயாபீன்" },
+  potato: { en: "Potato", te: "బంగాళాదుంప", hi: "आलू", ta: "உருளைக்கிழங்கு" },
+  banana: { en: "Banana", te: "అరటి", hi: "केला", ta: "வாழை" },
+};
 
 export function getCropLabel(strings: CommunityUiStrings, crop: CommunityCrop | string): string {
   switch (crop) {
     case "rice": return strings.riceLabel;
     case "cotton": return strings.cottonLabel;
     case "chilli": return strings.chilliLabel;
-    default: return strings.otherLabel;
   }
+  const key = String(crop || "").trim().toLowerCase();
+  const extra = EXTRA_CROP_LABELS[key];
+  if (extra) {
+    // Pick by title script so labels follow the active UI language.
+    if (/[\u0C00-\u0C7F]/.test(strings.title)) return extra.te;
+    if (/[\u0900-\u097F]/.test(strings.title)) return extra.hi;
+    if (/[\u0B80-\u0BFF]/.test(strings.title)) return extra.ta;
+    return extra.en;
+  }
+  return strings.otherLabel;
 }

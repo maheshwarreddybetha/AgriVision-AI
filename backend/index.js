@@ -18,6 +18,7 @@ const {
   localizeRecommendation,
   localizeAdvice,
 } = require("./cropAiLocalization");
+const { generateChatReplyWithGemini } = require("./chatGemini");
 const { createFertilizerGuide } = require("./fertilizerEngine");
 const { logDiseaseScan } = require("./services/heatmapService");
 require("dotenv").config();
@@ -1418,7 +1419,7 @@ function buildLocalCropRecommendation({
   language = "en",
 }) {
   const selectedCategory = normalizeCropText(preferredCategory);
-  const langCode = normalizeCropLanguage(language);
+  const langCode = String(language || "en").trim().toLowerCase().split("-")[0];
 
   const candidates = cropData
     .filter((crop) => {
@@ -4067,7 +4068,7 @@ app.post(
       } = req.body || {};
       const requestedLanguage = String(
         userLanguage || legacyLanguage || "en"
-      ).trim().toLowerCase();
+      ).trim().toLowerCase().split("-")[0];
       const language = Object.prototype.hasOwnProperty.call(
         languageNames,
         requestedLanguage
@@ -4090,13 +4091,54 @@ app.post(
         });
       }
 
-      if (!["en", "hi", "ta", "te"].includes(language)) {
+      const isCoreLanguage = ["en", "hi", "ta", "te"].includes(language);
+      if (!isCoreLanguage) {
+        const { selectedFarm, selectedCrop, needsFarmClarification } =
+          detectFarmAndCrop(message, farmContext);
+        let liveWeatherContext = weatherContext || null;
+        if (
+          !liveWeatherContext &&
+          selectedFarm &&
+          selectedFarm.latitude !== null &&
+          selectedFarm.latitude !== undefined &&
+          selectedFarm.longitude !== null &&
+          selectedFarm.longitude !== undefined
+        ) {
+          try {
+            liveWeatherContext = await getWeatherForCoordinates(
+              selectedFarm.latitude,
+              selectedFarm.longitude
+            );
+          } catch {
+            liveWeatherContext = null;
+          }
+        }
+        const gemini = await generateChatReplyWithGemini({
+          message,
+          language,
+          selectedFarm,
+          selectedCrop,
+          weatherContext: liveWeatherContext,
+        });
+        const reply =
+          (gemini && gemini.reply) ||
+          localizedChatFallbacks[language] ||
+          buildLocalAssistantReply({
+            message,
+            language,
+            selectedFarm,
+            selectedCrop,
+            weatherContext: liveWeatherContext,
+          }) ||
+          localizedChatFallbacks.en ||
+          "I can help with crop management, irrigation, weather, fertilizer, pests and diseases.";
         return res.json({
           success: true,
-          reply: localizedChatFallbacks[language],
+          reply,
           language,
-          farmContextUsed: false,
-          clarificationRequired: false,
+          farmContextUsed: Boolean(selectedFarm),
+          clarificationRequired: Boolean(needsFarmClarification),
+          ...(needsFarmClarification ? { selectedFarm: selectedFarm || null, selectedCrop: selectedCrop || null } : {}),
         });
       }
 
@@ -4206,13 +4248,22 @@ app.post(
           message
         );
 
-      const reply = buildLocalAssistantReply({
+      const geminiCore = await generateChatReplyWithGemini({
         message,
         language,
         selectedFarm,
         selectedCrop,
         weatherContext: liveWeatherContext,
       });
+      const reply =
+        (geminiCore && geminiCore.reply) ||
+        buildLocalAssistantReply({
+          message,
+          language,
+          selectedFarm,
+          selectedCrop,
+          weatherContext: liveWeatherContext,
+        });
 
       // --------------------------------------------------
       // Return response

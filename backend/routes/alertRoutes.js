@@ -7,9 +7,12 @@ const {
   isValidCoordinate,
 } = require("../services/heatmapService");
 const { createWeatherAlertService } = require("../services/weatherAlertService");
-const { createAlertWhatsAppService } = require("../services/whatsappService");
+const {
+  createAlertWhatsAppService,
+  SUPPORTED_ALERT_LANGUAGES,
+} = require("../services/whatsappService");
 
-const VALID_LANGUAGES = new Set(["en", "te", "hi", "ta"]);
+const VALID_LANGUAGES = SUPPORTED_ALERT_LANGUAGES;
 const ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const COMMUNITY_COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_COMMUNITY_RECIPIENTS = 50;

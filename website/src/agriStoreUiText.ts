@@ -1,3 +1,9 @@
+import {
+  asTemplateFn,
+  getGeneratedLocale,
+  mergeLocale,
+} from "./i18n/localize.ts";
+
 export type AgriStoreLanguage = "en" | "te" | "hi" | "ta";
 
 export interface AgriStoreUiStrings {
@@ -234,5 +240,23 @@ export function getAgriStoreLanguage(language?: string | null): AgriStoreLanguag
 }
 
 export function getAgriStoreUiStrings(language?: string | null): AgriStoreUiStrings {
-  return UI[getAgriStoreLanguage(language)];
+  const core = UI[getAgriStoreLanguage(language)];
+  const bundle = getGeneratedLocale(language);
+  if (!bundle) return core;
+  const merged = mergeLocale(EN, bundle.agriStore) as AgriStoreUiStrings;
+  return {
+    ...merged,
+    shoppingListLabel: asTemplateFn(
+      (bundle.agriStore as Record<string, unknown> | undefined)?.shoppingListLabel,
+      merged.shoppingListLabel
+    ),
+    soilHintReady: asTemplateFn(
+      (bundle.agriStore as Record<string, unknown> | undefined)?.soilHintReady,
+      merged.soilHintReady
+    ),
+    soilLoaded: asTemplateFn(
+      (bundle.agriStore as Record<string, unknown> | undefined)?.soilLoaded,
+      merged.soilLoaded
+    ),
+  };
 }

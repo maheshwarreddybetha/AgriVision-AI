@@ -3,7 +3,10 @@ const path = require("node:path");
 const {
   ALERT_CATEGORIES,
 } = require("../whatsappService");
-const { createAlertWhatsAppService } = require("../services/whatsappService");
+const {
+  createAlertWhatsAppService,
+  SUPPORTED_ALERT_LANGUAGES,
+} = require("../services/whatsappService");
 
 const FREQUENCIES = ["immediate", "daily", "weekly"];
 const DEFAULT_PREFERENCES = {
@@ -24,7 +27,7 @@ function serializePreferences(row) {
     enabled: Boolean(row.enabled),
     phoneNumber: row.phone_number,
     frequency: row.frequency,
-    language: ["en", "te", "hi", "ta"].includes(row.language)
+    language: SUPPORTED_ALERT_LANGUAGES.has(row.language)
       ? row.language
       : "en",
     categories: Array.isArray(categories)
@@ -115,10 +118,10 @@ function registerWhatsAppRoutes(
           message: "Choose a valid alert frequency.",
         });
       }
-      if (!["en", "te", "hi", "ta"].includes(language)) {
+      if (!SUPPORTED_ALERT_LANGUAGES.has(language)) {
         return res.status(400).json({
           success: false,
-          message: "Choose English, Telugu, Hindi, or Tamil for WhatsApp alerts.",
+          message: "Choose a supported language for WhatsApp alerts.",
         });
       }
       if (
@@ -221,7 +224,7 @@ function registerWhatsAppRoutes(
       }
 
       try {
-        const language = ["en", "te", "hi", "ta"].includes(
+        const language = SUPPORTED_ALERT_LANGUAGES.has(
           preferences.language
         )
           ? preferences.language

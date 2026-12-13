@@ -14,9 +14,14 @@ const {
 
 test("validation requires title, description, valid crop", () => {
   assert.ok(validatePostInput({}).errors.length >= 3);
-  assert.ok(validatePostInput({ title: "t", description: "d", crop: "wheat" }).errors.length);
+  assert.ok(validatePostInput({ title: "t", description: "d", crop: "quinoa" }).errors.length);
   assert.equal(validatePostInput({ title: "t", description: "d", crop: "Rice" }).errors.length, 0);
   assert.equal(validatePostInput({ title: "t", description: "d", crop: "chili" }).crop, "chilli");
+  assert.equal(validatePostInput({ title: "t", description: "d", crop: "wheat" }).crop, "wheat");
+  assert.equal(validatePostInput({ title: "t", description: "d", crop: "corn" }).crop, "maize");
+  assert.equal(validatePostInput({ title: "t", description: "d", crop: "peanut" }).crop, "groundnut");
+  assert.equal(validatePostInput({ title: "t", description: "d", crop: "arhar" }).crop, "tur");
+  assert.equal(validatePostInput({ title: "t", description: "d", crop: "sugar cane" }).crop, "sugarcane");
   assert.ok(validateReplyInput({}).errors.length);
   assert.ok(validateReplyInput({ text: "x", role: "admin" }).errors.length);
   assert.equal(validateReplyInput({ text: "x" }).role, "farmer");
