@@ -1,0 +1,274 @@
+"use strict";
+
+// WhatsApp (and SMS fallback) OTP delivery for mobile-number login.
+//
+// Provider order for channel "whatsapp":
+//   1. Meta WhatsApp Cloud API — Authentication template message
+//      (WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID), or a localized
+//      text message when WHATSAPP_OTP_USE_TEMPLATE=false.
+//   2. Twilio WhatsApp API (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN +
+//      TWILIO_WHATSAPP_FROM, legacy TWILIO_WHATSAPP_NUMBER also accepted).
+//   3. Console fallback for local testing when ALLOW_CONSOLE_OTP=true
+//      (never in production).
+// If nothing is configured, throws WhatsAppOtpError with code
+// WHATSAPP_OTP_NOT_CONFIGURED and a user-friendly message pointing at
+// Email OTP / Guest Mode. For channel "sms" the same Twilio account is used
+// with TWILIO_SMS_FROM (or the legacy SMS_OTP_FROM_NUMBER setting).
+
+const { normalizePhoneNumber } = require("./authValidation");
+const { normalizeLanguageCode } = require("./languageRegistry");
+
+const GRAPH_VERSION = "v21.0";
+const DEFAULT_TEMPLATE_NAME = "ayvam_otp_auth";
+const WHATSAPP_NOT_CONFIGURED_MESSAGE =
+  "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.";
+const SMS_NOT_CONFIGURED_MESSAGE =
+  "SMS OTP is not configured yet. Please sign in with Email OTP or continue as Guest.";
+
+class WhatsAppOtpError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+// Short localized OTP texts for the core languages; other scheduled
+// languages reuse the English text (the Meta template carries its own
+// translations, and Twilio sends whatever text we pass here).
+const OTP_TEXTS = {
+  en: (otp) => `Your AYVAM AI login OTP is *${otp}*. Valid for 5 minutes.`,
+  hi: (otp) => `आपका AYVAM AI लॉगिन OTP *${otp}* है। 5 मिनट के लिए वैध है।`,
+  te: (otp) => `మీ AYVAM AI లాగిన్ OTP *${otp}*. 5 నిమిషాలు చెల్లుతుంది.`,
+  ta: (otp) => `உங்கள் AYVAM AI உள்நுழைவு OTP *${otp}*. 5 நிமிடங்களுக்கு செல்லுபடியாகும்.`,
+};
+
+function createOtpText(language, otp) {
+  const code = normalizeLanguageCode(language);
+  return (OTP_TEXTS[code] || OTP_TEXTS.en)(otp);
+}
+
+function isConsoleOtpEnabled(env) {
+  return env.ALLOW_CONSOLE_OTP === "true" && env.NODE_ENV !== "production";
+}
+
+function metaConfig(env) {
+  const accessToken = String(env.WHATSAPP_ACCESS_TOKEN || "").trim();
+  const phoneNumberId = String(env.WHATSAPP_PHONE_NUMBER_ID || "").trim();
+  if (!accessToken || !phoneNumberId) return null;
+  return {
+    accessToken,
+    phoneNumberId,
+    templateName:
+      String(env.WHATSAPP_OTP_TEMPLATE_NAME || "").trim() || DEFAULT_TEMPLATE_NAME,
+    useTemplate: String(env.WHATSAPP_OTP_USE_TEMPLATE || "true").toLowerCase() !== "false",
+  };
+}
+
+function twilioConfig(env) {
+  const accountSid = String(env.TWILIO_ACCOUNT_SID || "").trim();
+  const authToken = String(env.TWILIO_AUTH_TOKEN || "").trim();
+  if (!accountSid || !authToken) return null;
+  return { accountSid, authToken };
+}
+
+function whatsappFrom(env) {
+  const raw = String(env.TWILIO_WHATSAPP_FROM || env.TWILIO_WHATSAPP_NUMBER || "").trim();
+  if (!raw) return "";
+  return raw.startsWith("whatsapp:") ? raw : `whatsapp:${raw}`;
+}
+
+function smsFrom(env) {
+  const raw = String(env.TWILIO_SMS_FROM || env.SMS_OTP_FROM_NUMBER || "").trim();
+  return raw ? (raw.startsWith("whatsapp:") ? raw.slice("whatsapp:".length) : raw) : "";
+}
+
+function buildMetaTemplatePayload({ phone, otp, language, templateName }) {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: String(phone).replace(/\D/g, ""),
+    type: "template",
+    template: {
+      name: templateName,
+      language: { code: normalizeLanguageCode(language), policy: "deterministic" },
+      components: [
+        { type: "body", parameters: [{ type: "text", text: String(otp) }] },
+        {
+          type: "buttons",
+          sub_type: "url",
+          index: "0",
+          parameters: [{ type: "text", text: String(otp) }],
+        },
+      ],
+    },
+  };
+}
+
+function buildMetaTextPayload({ phone, otp, language }) {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: String(phone).replace(/\D/g, ""),
+    type: "text",
+    text: { body: createOtpText(language, otp) },
+  };
+}
+
+function buildTwilioForm({ phone, otp, language, from, whatsapp = true }) {
+  const target = normalizePhoneNumber(phone) || String(phone);
+  return new URLSearchParams({
+    To: whatsapp ? `whatsapp:${target}` : target,
+    From: from,
+    Body: createOtpText(language, otp),
+  });
+}
+
+async function postJson(fetchImpl, url, payload, headers) {
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    throw new WhatsAppOtpError(
+      "WHATSAPP_PROVIDER_ERROR",
+      `WhatsApp provider rejected the message (HTTP ${response.status}).`
+    );
+  }
+  const result = await response.json().catch(() => null);
+  return result?.messages?.[0]?.id || result?.sid || null;
+}
+
+async function postForm(fetchImpl, url, form, headers) {
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+    body: form.toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    throw new WhatsAppOtpError(
+      "WHATSAPP_PROVIDER_ERROR",
+      `WhatsApp provider rejected the message (HTTP ${response.status}).`
+    );
+  }
+  const result = await response.json().catch(() => null);
+  return result?.sid || null;
+}
+
+function createWhatsAppOtpSender({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  logger = console,
+} = {}) {
+  const messagesUrl = (sid) =>
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`;
+
+  async function sendViaMeta(e164, otp, language) {
+    const config = metaConfig(env);
+    const payload = config.useTemplate
+      ? buildMetaTemplatePayload({ phone: e164, otp, language, templateName: config.templateName })
+      : buildMetaTextPayload({ phone: e164, otp, language });
+    const messageId = await postJson(
+      fetchImpl,
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(config.phoneNumberId)}/messages`,
+      payload,
+      { Authorization: `Bearer ${config.accessToken}` }
+    );
+    return { mode: "meta", messageId };
+  }
+
+  async function sendViaTwilio(e164, otp, language, { whatsapp = true } = {}) {
+    const config = twilioConfig(env);
+    const from = whatsapp ? whatsappFrom(env) : smsFrom(env);
+    const auth = `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}`;
+    const messageId = await postForm(
+      fetchImpl,
+      messagesUrl(config.accountSid),
+      buildTwilioForm({ phone: e164, otp, language, from, whatsapp }),
+      { Authorization: auth }
+    );
+    return { mode: whatsapp ? "twilio-whatsapp" : "twilio-sms", messageId };
+  }
+
+  /** True when at least one real delivery provider is configured. */
+  function isConfigured(channel = "whatsapp") {
+    if (channel === "sms") {
+      return Boolean(twilioConfig(env) && smsFrom(env));
+    }
+    return Boolean(metaConfig(env) || (twilioConfig(env) && whatsappFrom(env)));
+  }
+
+  function assertSendable(e164, otp) {
+    if (!e164) {
+      throw new WhatsAppOtpError("INVALID_PHONE", "Enter a valid mobile number, such as +91 9876543210.");
+    }
+    if (!/^\d{6}$/.test(String(otp || ""))) {
+      throw new WhatsAppOtpError("INVALID_OTP", "A 6-digit OTP is required.");
+    }
+  }
+
+  async function sendWhatsAppOtp({ phone, otp, language = "en" } = {}) {
+    const e164 = normalizePhoneNumber(phone);
+    assertSendable(e164, otp);
+    let lastError = null;
+    if (metaConfig(env)) {
+      try {
+        return await sendViaMeta(e164, String(otp), language);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (twilioConfig(env) && whatsappFrom(env)) {
+      try {
+        return await sendViaTwilio(e164, String(otp), language, { whatsapp: true });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
+    if (isConsoleOtpEnabled(env)) {
+      logger.info(`[WhatsApp OTP][console] to=***${e164.slice(-4)} otp=${otp} (ALLOW_CONSOLE_OTP)`);
+      return { mode: "console", messageId: null };
+    }
+    throw new WhatsAppOtpError("WHATSAPP_OTP_NOT_CONFIGURED", WHATSAPP_NOT_CONFIGURED_MESSAGE);
+  }
+
+  async function sendSmsOtp({ phone, otp, language = "en" } = {}) {
+    const e164 = normalizePhoneNumber(phone);
+    assertSendable(e164, otp);
+    if (twilioConfig(env) && smsFrom(env)) {
+      return sendViaTwilio(e164, String(otp), language, { whatsapp: false });
+    }
+    if (isConsoleOtpEnabled(env)) {
+      logger.info(`[SMS OTP][console] to=***${e164.slice(-4)} otp=${otp} (ALLOW_CONSOLE_OTP)`);
+      return { mode: "console", messageId: null };
+    }
+    throw new WhatsAppOtpError("SMS_OTP_NOT_CONFIGURED", SMS_NOT_CONFIGURED_MESSAGE);
+  }
+
+  return {
+    sendWhatsAppOtp,
+    sendSmsOtp,
+    isConfigured,
+    isConsoleOtpEnabled: () => isConsoleOtpEnabled(env),
+  };
+}
+
+module.exports = {
+  GRAPH_VERSION,
+  DEFAULT_TEMPLATE_NAME,
+  WHATSAPP_NOT_CONFIGURED_MESSAGE,
+  SMS_NOT_CONFIGURED_MESSAGE,
+  WhatsAppOtpError,
+  createOtpText,
+  isConsoleOtpEnabled,
+  metaConfig,
+  twilioConfig,
+  buildMetaTemplatePayload,
+  buildMetaTextPayload,
+  buildTwilioForm,
+  createWhatsAppOtpSender,
+};
+

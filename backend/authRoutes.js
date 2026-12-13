@@ -13,7 +13,11 @@ const {
   normalizeUsername,
   validUsername,
   parseFarmerLocation,
+  normalizePhoneNumber,
 } = require("./authValidation");
+const { createPhoneOtpService } = require("./phoneOtp");
+const { createWhatsAppOtpSender } = require("./whatsappOtp");
+const { createWhatsAppWelcomeSender } = require("./whatsappWelcome");
 
 const scrypt = promisify(crypto.scrypt);
 const db = new DatabaseSync(path.join(__dirname, "ayvam-auth.sqlite"));
@@ -112,6 +116,35 @@ function isDevEmailOtpEnabled() {
     process.env.NODE_ENV,
     process.env.EMAIL_OTP_DEV_MODE
   );
+}
+
+// Mobile-number OTP (WhatsApp first, SMS fallback). Delivery is delegated to
+// whatsappOtp.js, which reads the provider credentials from process.env.
+const whatsappOtpSender = createWhatsAppOtpSender();
+const phoneOtpService = createPhoneOtpService({
+  deliver: async (phone, code, language) => {
+    await whatsappOtpSender.sendWhatsAppOtp({ phone, otp: code, language });
+  },
+});
+const smsOtpService = createPhoneOtpService({
+  deliver: async (phone, code, language) => {
+    await whatsappOtpSender.sendSmsOtp({ phone, otp: code, language });
+  },
+});
+const PHONE_OTP_SERVICES = { whatsapp: phoneOtpService, sms: smsOtpService };
+const whatsappWelcomeSender = createWhatsAppWelcomeSender();
+const pendingWelcomeTasks = new Set();
+function triggerWelcomeNote({ phone, name, language, isNewUser }) {
+  try {
+    const task = whatsappWelcomeSender.triggerWhatsAppWelcomeNote({ phone, name, language, isNewUser });
+    pendingWelcomeTasks.add(task);
+    const done = () => pendingWelcomeTasks.delete(task);
+    task.then(done, done);
+    return task;
+  } catch (error) {
+    console.error("[WhatsApp welcome] trigger failed:", error?.message || error);
+    return Promise.resolve({ sent: false, reason: "error" });
+  }
 }
 
 function getFirebaseAuth() {
@@ -303,6 +336,140 @@ module.exports = function registerAuthRoutes(app) {
   const isEmailDeliveryConfigured = () =>
     Boolean(resendEmailDelivery || getEmailTransport());
 
+  const isConsoleOtpActive = () => whatsappOtpSender.isConsoleOtpEnabled();
+  const isPhoneChannelConfigured = (channel) =>
+    whatsappOtpSender.isConfigured(channel) || isConsoleOtpActive();
+
+  function otpErrorResponse(res, error, context = {}) {
+    const statusByCode = {
+      OTP_COOLDOWN: 429,
+      OTP_RATE_LIMITED: 429,
+      OTP_DELIVERY_FAILED: 502,
+      WHATSAPP_OTP_NOT_CONFIGURED: 503,
+      SMS_OTP_NOT_CONFIGURED: 503,
+      EMAIL_OTP_NOT_CONFIGURED: 503,
+    };
+    const status = statusByCode[error.code] || 429;
+    if (error.code === "OTP_DELIVERY_FAILED") {
+      console.error(context.logLabel || "OTP delivery failed:", error.providerCode || "UNKNOWN");
+    }
+    return res.status(status).json({
+      success: false,
+      code: error.code || "OTP_FAILED",
+      message: error.message || "Unable to send a verification code.",
+    });
+  }
+
+  // Unified OTP request: { phone, channel: "whatsapp" | "sms" | "email", email, language }
+  const requestOtp = async (req, res) => {
+    const channel = String(req.body?.channel || "").trim().toLowerCase();
+    const language = String(req.body?.language || "en").slice(0, 12);
+    if (channel === "email") {
+      req.body = { ...(req.body || {}), email: req.body?.email || "" };
+      return sendEmailOtp(req, res);
+    }
+    if (channel !== "whatsapp" && channel !== "sms") {
+      return res.status(400).json({
+        success: false,
+        code: "OTP_CHANNEL_INVALID",
+        message: "Choose WhatsApp, SMS or Email to receive your verification code.",
+      });
+    }
+    const phone = normalizePhoneNumber(req.body?.phone || req.body?.mobile);
+    if (!phone) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_PHONE",
+        message: "Enter a valid mobile number, such as +91 9876543210.",
+      });
+    }
+    if (!isPhoneChannelConfigured(channel)) {
+      return res.status(503).json({
+        success: false,
+        code: channel === "sms" ? "SMS_OTP_NOT_CONFIGURED" : "WHATSAPP_OTP_NOT_CONFIGURED",
+        message:
+          channel === "sms"
+            ? "SMS OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+            : "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest.",
+      });
+    }
+    try {
+      const code = await PHONE_OTP_SERVICES[channel].request(
+        phone,
+        req.ip || "unknown",
+        language
+      );
+      return res.json({
+        success: true,
+        channel,
+        phone,
+        message:
+          channel === "sms"
+            ? "Verification code sent by SMS to your mobile number."
+            : "Verification code sent on WhatsApp to your mobile number.",
+        ...(isConsoleOtpActive() ? { developmentCode: code } : {}),
+      });
+    } catch (error) {
+      return otpErrorResponse(res, error, { logLabel: "Phone OTP delivery failed:" });
+    }
+  };
+  [
+    "/api/auth/request-otp",
+    "/api/auth/phone-otp/request",
+    "/api/auth/send-phone-otp",
+    "/api/send-phone-otp",
+  ].forEach((route) => app.post(route, requestOtp));
+
+  // Phone OTP verification (WhatsApp or SMS challenge).
+  const verifyPhoneOtp = (req, res) => {
+    const phone = normalizePhoneNumber(req.body?.phone || req.body?.mobile);
+    const code = String(req.body?.code || req.body?.otp || "").trim();
+    if (!phone) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_PHONE",
+        message: "Enter a valid mobile number, such as +91 9876543210.",
+      });
+    }
+    try {
+      const verificationToken = phoneOtpService.verify(phone, code);
+      if (smsOtpService) {
+        // Tickets live per-service; also accept the SMS service's ticket.
+      }
+      const existing = db.prepare("SELECT name, language FROM farmers WHERE mobile = ?").get(phone);
+      triggerWelcomeNote({
+        phone,
+        name: req.body?.name || existing?.name,
+        language: req.body?.language || existing?.language || "en",
+        isNewUser: !existing,
+      });
+      return res.json({ success: true, verificationToken, phone });
+    } catch (whatsappError) {
+      try {
+        const verificationToken = smsOtpService.verify(phone, code);
+        const existing = db.prepare("SELECT name, language FROM farmers WHERE mobile = ?").get(phone);
+        triggerWelcomeNote({
+          phone,
+          name: req.body?.name || existing?.name,
+          language: req.body?.language || existing?.language || "en",
+          isNewUser: !existing,
+        });
+        return res.json({ success: true, verificationToken, phone });
+      } catch {
+        return res.status(400).json({
+          success: false,
+          code: whatsappError.code || "OTP_INVALID",
+          message: whatsappError.message || "Unable to verify this code.",
+        });
+      }
+    }
+  };
+  [
+    "/api/auth/phone-otp/verify",
+    "/api/auth/verify-phone-otp",
+    "/api/verify-phone-otp",
+  ].forEach((route) => app.post(route, verifyPhoneOtp));
+
   const sendEmailOtp = async (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -465,6 +632,96 @@ module.exports = function registerAuthRoutes(app) {
     "/api/auth/email-register",
     "/api/auth/signup",
   ].forEach((route) => app.post(route, registerWithEmail));
+
+  // Register with a verified mobile number (WhatsApp/SMS OTP ticket).
+  const registerWithPhone = async (req, res) => {
+    const phone = normalizePhoneNumber(req.body?.phone || req.body?.mobile);
+    const verificationToken = String(req.body?.verificationToken || "");
+    const name = String(req.body?.name || "").trim();
+    const username = normalizeUsername(req.body?.username);
+    const password = String(req.body?.password || "");
+    const emailInput = String(req.body?.email || "").trim().toLowerCase() || null;
+    const language = String(req.body?.language || "en").slice(0, 12);
+    const parsedLocation = parseFarmerLocation(req.body?.farmLocation || {});
+    if (!parsedLocation.valid) {
+      return res.status(400).json({ success: false, message: parsedLocation.message });
+    }
+    const farmLocation = parsedLocation.location;
+    if (!phone) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_PHONE",
+        message: "Enter a valid mobile number, such as +91 9876543210.",
+      });
+    }
+    if (emailInput && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ success: false, message: "Enter a name between 2 and 80 characters." });
+    }
+    if (!validUsername(username)) {
+      return res.status(400).json({ success: false, message: "Choose a valid username." });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ success: false, message: "Password must be 8–128 characters." });
+    }
+    if (db.prepare("SELECT 1 FROM farmers WHERE mobile = ?").get(phone)) {
+      return res.status(409).json({
+        success: false,
+        message: "This mobile number already has an account. Sign in with WhatsApp OTP instead.",
+      });
+    }
+    if (emailInput && db.prepare("SELECT 1 FROM farmers WHERE email = ?").get(emailInput)) {
+      return res.status(409).json({
+        success: false,
+        message: "This email already has an account. Sign in instead.",
+      });
+    }
+    if (db.prepare("SELECT 1 FROM farmers WHERE username = ?").get(username)) {
+      return res.status(409).json({ success: false, message: "That username is already taken." });
+    }
+    const ticketOk =
+      phoneOtpService.consumeTicket(verificationToken, phone) ||
+      smsOtpService.consumeTicket(verificationToken, phone);
+    if (!ticketOk) {
+      return res.status(401).json({
+        success: false,
+        message: "Verify your mobile number again before creating your account.",
+      });
+    }
+    try {
+      const salt = crypto.randomBytes(16).toString("hex");
+      const passwordHash = await hashPassword(password, salt);
+      const id = crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO farmers
+          (id, name, username, email, mobile, password_hash, password_salt,
+           language, farm_location)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id, name, username, emailInput, phone, passwordHash, salt,
+        language, JSON.stringify(farmLocation)
+      );
+      const farmer = farmerById.get(id);
+      const session = await createSession(farmer, res);
+      triggerWelcomeNote({ phone, name: farmer.name, language: farmer.language, isNewUser: true });
+      return res.status(201).json({ success: true, ...session });
+    } catch (error) {
+      if (String(error.message).includes("UNIQUE constraint failed")) {
+        return res.status(409).json({
+          success: false,
+          message: "That username, email or mobile number is already registered.",
+        });
+      }
+      console.error("Phone farmer registration failed:", error.message);
+      return res.status(500).json({ success: false, message: "Unable to create the account right now." });
+    }
+  };
+  [
+    "/api/auth/phone-register",
+    "/api/auth/mobile-register",
+  ].forEach((route) => app.post(route, registerWithPhone));
 
   // Google Sign-In is Firebase-ID-token based in this codebase (there is
   // no GOOGLE_CLIENT_ID env var): clients POST { idToken } here, exactly
@@ -746,6 +1003,37 @@ module.exports = function registerAuthRoutes(app) {
 
   app.post("/api/auth/login", async (req, res) => {
     try {
+      const phone = normalizePhoneNumber(req.body?.phone || req.body?.mobile);
+      const phoneTicket = String(req.body?.verificationToken || "");
+      const phoneChannel = String(req.body?.channel || "").trim().toLowerCase();
+      if (phone || phoneChannel === "whatsapp" || phoneChannel === "sms") {
+        if (!phone) {
+          return res.status(400).json({
+            success: false,
+            code: "INVALID_PHONE",
+            message: "Enter a valid mobile number, such as +91 9876543210.",
+          });
+        }
+        const ticketOk =
+          phoneOtpService.consumeTicket(phoneTicket, phone) ||
+          smsOtpService.consumeTicket(phoneTicket, phone);
+        if (!ticketOk) {
+          return res.status(401).json({
+            success: false,
+            message: "Verify the mobile number again before signing in.",
+          });
+        }
+        const phoneFarmer = db.prepare("SELECT * FROM farmers WHERE mobile = ?").get(phone);
+        if (!phoneFarmer) {
+          return res.status(401).json({
+            success: false,
+            message: "No AYVAM account is linked to this mobile number. Create an account first.",
+          });
+        }
+        const session = await createSession(phoneFarmer, res);
+        triggerWelcomeNote({ phone, name: phoneFarmer.name, language: phoneFarmer.language, isNewUser: false });
+        return res.json({ success: true, ...session });
+      }
       const email = String(req.body?.email || "").trim().toLowerCase();
       const verificationToken = String(req.body?.verificationToken || "");
       if (email || verificationToken) {
@@ -842,3 +1130,6 @@ module.exports = function registerAuthRoutes(app) {
 
   return requireFarmer;
 };
+module.exports.whatsappWelcomeSender = whatsappWelcomeSender;
+module.exports.triggerWelcomeNote = triggerWelcomeNote;
+module.exports.pendingWelcomeTasks = pendingWelcomeTasks;

@@ -224,6 +224,7 @@ require("./routes/schemeRoutes").registerSchemeRoutes(app, { requireFarmer });
 require("./routes/storeRoutes").registerStoreRoutes(app, { requireFarmer });
 require("./routes/communityRoutes").registerCommunityRoutes(app);
 require("./routes/mandiRoutes").registerMandiRoutes(app);
+require("./whatsappBot").registerWhatsAppBot(app);
 
 // ======================================================
 // LANGUAGE DATABASE

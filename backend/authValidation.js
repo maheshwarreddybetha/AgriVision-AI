@@ -8,6 +8,33 @@ function validUsername(value) {
   return /^[a-z0-9_]{3,24}$/.test(value);
 }
 
+/**
+ * Normalizes a user-entered phone number to E.164 ("+919876543210").
+ * Accepts "+91 98765 43210", "919876543210", "09876543210" and bare 10-digit
+ * Indian numbers (starting 6–9), which default to country code +91.
+ * Returns "" when the input cannot be a valid E.164 number.
+ */
+function normalizePhoneNumber(value) {
+  let digits = String(value || "").replace(/^whatsapp:/i, "").replace(/\D/g, "");
+  if (!digits) return "";
+  // Trunk prefix: 09876543210 -> 9876543210 (then +91 below, or keep intl).
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (/^[6-9]\d{9}$/.test(digits)) {
+    return `+91${digits}`;
+  }
+  // Already international without "+", e.g. 919876543210 or 14155552671.
+  if (digits.length >= 11 && digits.length <= 15 && !digits.startsWith("0")) {
+    return `+${digits}`;
+  }
+  return "";
+}
+
+function isValidPhoneNumber(value) {
+  return normalizePhoneNumber(value) !== "";
+}
+
 function parseFarmerLocation(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { valid: false, message: "Farm location must be an object." };
@@ -70,4 +97,10 @@ function parseFarmerLocation(value) {
   return { valid: true, location };
 }
 
-module.exports = { normalizeUsername, validUsername, parseFarmerLocation };
+module.exports = {
+  normalizeUsername,
+  validUsername,
+  parseFarmerLocation,
+  normalizePhoneNumber,
+  isValidPhoneNumber,
+};

@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isValidUsername, parseLocationHierarchy } from "./authValidation.ts";
+import {
+  getWhatsAppOtpStrings,
+  isValidPhoneNumber,
+  isValidUsername,
+  normalizePhoneNumber,
+  parseLocationHierarchy,
+} from "./authValidation.ts";
 import { createAuthSessionStorage, AUTH_SESSION_KEY } from "./authStorage.ts";
+
+test("phone normalization defaults bare Indian numbers to +91 E.164", () => {
+  assert.equal(normalizePhoneNumber("9876543210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("+91 98765 43210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("09876543210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("whatsapp:+919876543210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("+1 415 555 2671"), "+14155552671");
+  assert.equal(isValidPhoneNumber("9876543210"), true);
+});
+
+test("phone normalization rejects short, undersized or invalid numbers", () => {
+  assert.equal(normalizePhoneNumber("12345"), "");
+  assert.equal(normalizePhoneNumber("0123456789"), "");
+  assert.equal(normalizePhoneNumber(""), "");
+  assert.equal(isValidPhoneNumber("12345"), false);
+});
+
+test("WhatsApp OTP strings resolve core languages and fall back to English", () => {
+  assert.equal(getWhatsAppOtpStrings("te").sendButton.includes("OTP"), true);
+  assert.equal(getWhatsAppOtpStrings("hi-IN").tabLabel.length > 0, true);
+  assert.equal(getWhatsAppOtpStrings("kn").sendButton, getWhatsAppOtpStrings("en").sendButton);
+  assert.equal(getWhatsAppOtpStrings().badge, "WhatsApp OTP");
+});
 
 test("username validation accepts only 3–24 lowercase letters, digits and underscores", () => {
   assert.equal(isValidUsername("farmer_24"), true);

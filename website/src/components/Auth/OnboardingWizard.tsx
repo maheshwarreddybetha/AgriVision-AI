@@ -1,17 +1,11 @@
-﻿import {
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  type ConfirmationResult,
-  type User,
-} from "firebase/auth";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
   buildApiUrl,
   getBackendConfigState,
   BACKEND_NOT_REACHABLE_MESSAGE,
 } from "../../api";
-import { firebaseAuth, isFirebaseConfigured } from "../../firebase";
+import { isFirebaseConfigured } from "../../firebase";
 import OtpCodeInput from "./OtpCodeInput";
 import { getLocalizedString } from "../../i18n/localize.ts";
 
@@ -20,7 +14,9 @@ function authLabel(language: string, key: string, fallback: string): string {
   return getLocalizedString(language, `auth.${key}`) || fallback;
 }
 import {
+  getWhatsAppOtpStrings,
   isValidUsername,
+  normalizePhoneNumber,
   onboardingLanguages,
 } from "./authValidation";
 
@@ -102,26 +98,6 @@ const emptyLocation: FormLocation = {
   landUnit: "acres",
 };
 
-function messageForFirebaseError(error: unknown) {
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? String(error.code)
-      : "";
-  const messages: Record<string, string> = {
-    "auth/popup-closed-by-user": "Google sign-in was cancelled.",
-    "auth/popup-blocked": "Allow pop-ups for AYVAM AI, then try again.",
-    "auth/invalid-phone-number": "Enter a valid phone number in international format, such as +91 9876543210.",
-    "auth/too-many-requests": "Too many attempts. Please wait before trying again.",
-    "auth/invalid-verification-code": "That OTP is incorrect. Check it and try again.",
-    "auth/code-expired": "That OTP has expired. Request a new code.",
-    "auth/captcha-check-failed": "Phone verification could not be completed. Refresh and try again.",
-    "auth/operation-not-allowed": "Enable this sign-in method in Firebase Authentication settings.",
-    "auth/unauthorized-domain": "Add this app domain to Firebase Authentication's authorized domains.",
-    "auth/network-request-failed": "Network error. Check your connection and try again.",
-  };
-  return messages[code] || "Sign-in failed. Please try again.";
-}
-
 function normalizeText(value: string) {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 }
@@ -151,22 +127,19 @@ export default function OnboardingWizard({
 }: Props) {
   const [step, setStep] = useState(0);
   const [authIntent, setAuthIntent] = useState<AuthIntent>("signup");
-  const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
+  const [authMethod, setAuthMethod] = useState<AuthMethod>("phone");
   const [profileSection, setProfileSection] =
     useState<ProfileSection>("identity");
   const [language, setLanguage] = useState(initialLanguage);
-  const [user, setUser] = useState<User | null>(null);
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneVerificationToken, setPhoneVerificationToken] = useState("");
   const [email, setEmail] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailVerificationToken, setEmailVerificationToken] = useState("");
   const [resendCountdown, setResendCountdown] = useState(0);
-  const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
-  const [recaptcha, setRecaptcha] = useState<RecaptchaVerifier | null>(null);
-  const recaptchaContainerId = `ayvam-recaptcha-${useId().replace(/:/g, "")}`;
-  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -301,13 +274,6 @@ export default function OnboardingWizard({
     };
   }, [username, usernameValid]);
 
-  useEffect(() => {
-    return () => {
-      recaptchaRef.current?.clear();
-      recaptchaRef.current = null;
-    };
-  }, []);
-
   const updateLocationOptions = async (
     level: LocationLevel,
     nextLocation: FormLocation
@@ -395,61 +361,16 @@ export default function OnboardingWizard({
     onComplete(data.farmer, profile, data.sessionToken);
   };
 
-  const acceptFirebaseUser = async (firebaseUser: User) => {
-    if (authIntent === "signin") {
-      setIsSubmitting(true);
-      try {
-        const response = await apiFetch(buildApiUrl("/api/auth/firebase-session"), {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            idToken: await firebaseUser.getIdToken(),
-            intent: "login",
-          }),
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success || !data.farmer) {
-          throw new Error(data.message || "Phone sign-in failed.");
-        }
-        finishSignIn(data);
-      } catch (authError) {
-        setError(
-          authError instanceof Error
-            ? authError.message
-            : "Phone sign-in failed."
-        );
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    setUser(firebaseUser);
-    setEmailVerificationToken("");
-    const displayName = firebaseUser.displayName?.trim() || "";
-    setName(displayName);
-    const suggested = displayName
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 24);
-    setUsername(suggested.length >= 3 ? suggested : "");
-    setError("");
-    setNotice("");
-    setProfileSection("identity");
-    setStep(3);
-  };
-
   const sendPhoneOtp = async () => {
-    if (!firebaseAuth) {
-      setError("Firebase is not configured for this app. See website/.env.example.");
+    if (backendUnavailable) {
+      setError(
+        `${BACKEND_NOT_REACHABLE_MESSAGE}. You can continue in Guest Mode below, or configure a live API URL and rebuild the app.`
+      );
       return;
     }
-    if (!/^\+[1-9]\d{7,14}$/.test(phone.trim())) {
-      setError("Enter a phone number in international format, such as +91 9876543210.");
+    const normalizedPhone = normalizePhoneNumber(phone);
+    if (!normalizedPhone) {
+      setError("Enter a valid mobile number, such as +91 9876543210.");
       return;
     }
 
@@ -457,44 +378,101 @@ export default function OnboardingWizard({
     setNotice("");
     setIsSendingOtp(true);
     try {
-      recaptchaRef.current?.clear();
-      const verifier = new RecaptchaVerifier(firebaseAuth, recaptchaContainerId, {
-        size: "invisible",
+      const response = await apiFetch(buildApiUrl("/api/auth/request-otp"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: normalizedPhone,
+          channel: "whatsapp",
+          language,
+        }),
       });
-      recaptchaRef.current = verifier;
-      setRecaptcha(verifier);
-      const result = await signInWithPhoneNumber(
-        firebaseAuth,
-        phone.trim(),
-        verifier
-      );
-      setConfirmation(result);
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message ||
+            "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+        );
+      }
+      setPhone(normalizedPhone);
+      setPhoneOtpSent(true);
+      setPhoneVerificationToken("");
       setOtp("");
       setResendCountdown(60);
       setStep(2);
-      setNotice("Verification code sent. Check your phone.");
+      const developmentCode = String(data.developmentCode || "");
+      setNotice(
+        developmentCode
+          ? `${data.message} Local development OTP: ${developmentCode}`
+          : data.message ||
+              getWhatsAppOtpStrings(language).sentNotice
+      );
     } catch (authError) {
-      setError(messageForFirebaseError(authError));
-      recaptchaRef.current?.clear();
-      recaptchaRef.current = null;
-      setRecaptcha(null);
+      setError(
+        authError instanceof Error
+          ? authError.message
+          : "Unable to send the WhatsApp OTP. Please try again."
+      );
     } finally {
       setIsSendingOtp(false);
     }
   };
 
   const verifyPhoneOtp = async () => {
-    if (!confirmation || !/^\d{6}$/.test(otp.trim())) {
-      setError("Enter the 6-digit code sent to your phone.");
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setError("Enter the 6-digit code sent to your WhatsApp.");
+      return;
+    }
+    const normalizedPhone = normalizePhoneNumber(phone);
+    if (!normalizedPhone) {
+      setError("Enter a valid mobile number, such as +91 9876543210.");
       return;
     }
     setError("");
     setIsSubmitting(true);
     try {
-      const result = await confirmation.confirm(otp.trim());
-      await acceptFirebaseUser(result.user);
+      const response = await apiFetch(buildApiUrl("/api/auth/phone-otp/verify"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: normalizedPhone, code: otp.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.verificationToken) {
+        throw new Error(data.message || "WhatsApp OTP verification failed.");
+      }
+      if (authIntent === "signin") {
+        const loginResponse = await apiFetch(buildApiUrl("/api/auth/login"), {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: normalizedPhone,
+            verificationToken: data.verificationToken,
+            channel: "whatsapp",
+          }),
+        });
+        const loginData = await loginResponse.json();
+        if (!loginResponse.ok || !loginData.success || !loginData.farmer) {
+          throw new Error(loginData.message || "WhatsApp sign-in failed.");
+        }
+        finishSignIn(loginData);
+      } else {
+        setPhoneVerificationToken(data.verificationToken);
+        setPhone(normalizedPhone);
+        setEmailVerificationToken("");
+        setName((current) =>
+          current || normalizedPhone.replace("+91", "").trim()
+        );
+        setNotice("Mobile number verified. Continue setting up your farmer profile.");
+        setProfileSection("identity");
+        setStep(3);
+      }
     } catch (authError) {
-      setError(messageForFirebaseError(authError));
+      setError(
+        authError instanceof Error
+          ? authError.message
+          : "WhatsApp OTP verification failed."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -586,7 +564,6 @@ export default function OnboardingWizard({
         setEmailVerificationToken(data.verificationToken);
         setEmail(normalizedEmail);
         setName((current) => current || normalizedEmail.split("@")[0]);
-        setUser(null);
         setNotice("Email verified. Continue setting up your farmer profile.");
         setProfileSection("identity");
         setStep(3);
@@ -700,40 +677,46 @@ export default function OnboardingWizard({
   };
 
   const completeOnboarding = async () => {
-    if ((!user && !emailVerificationToken) || !canCompleteLocation) return;
+    if (
+      (!emailVerificationToken && !phoneVerificationToken) ||
+      !canCompleteLocation
+    )
+      return;
     setError("");
     setIsSubmitting(true);
     try {
       const profile: OnboardingProfile = {
-        name: name.trim() || user?.displayName?.trim() || "AYVAM Farmer",
+        name: name.trim() || "AYVAM Farmer",
         username,
         language,
         location,
       };
-      const registration = user
-        ? {
-            endpoint: "/api/auth/firebase-session",
-            body: {
-              idToken: await user.getIdToken(),
-              name: profile.name,
-              username: profile.username,
-              password,
-              language: profile.language,
-              farmLocation: profile.location,
-            },
-          }
-        : {
-            endpoint: "/api/auth/email-register",
-            body: {
-              email: email.trim().toLowerCase(),
-              verificationToken: emailVerificationToken,
-              name: profile.name,
-              username: profile.username,
-              password,
-              language: profile.language,
-              farmLocation: profile.location,
-            },
-          };
+      const registration =
+        phoneVerificationToken && !emailVerificationToken
+          ? {
+              endpoint: "/api/auth/phone-register",
+              body: {
+                phone: normalizePhoneNumber(phone),
+                verificationToken: phoneVerificationToken,
+                name: profile.name,
+                username: profile.username,
+                password,
+                language: profile.language,
+                farmLocation: profile.location,
+              },
+            }
+          : {
+              endpoint: "/api/auth/email-register",
+              body: {
+                email: email.trim().toLowerCase(),
+                verificationToken: emailVerificationToken,
+                name: profile.name,
+                username: profile.username,
+                password,
+                language: profile.language,
+                farmLocation: profile.location,
+              },
+            };
       const response = await apiFetch(buildApiUrl(registration.endpoint), {
         method: "POST",
         credentials: "include",
@@ -954,15 +937,28 @@ export default function OnboardingWizard({
 
               <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Verification method">
                 {([
-                  ["email", "Email OTP"],
-                  ["phone", "Phone OTP"],
+                  [
+                    "phone",
+                    authLabel(
+                      language,
+                      "whatsappOtpTab",
+                      getWhatsAppOtpStrings(language).tabLabel
+                    ),
+                  ],
+                  [
+                    "email",
+                    authLabel(
+                      language,
+                      "emailOtpTab",
+                      getWhatsAppOtpStrings(language).emailTabLabel
+                    ),
+                  ],
                   ["google", "Google"],
                 ] as const).map(([method, label]) => (
                   <button
                     key={method}
                     type="button"
                     aria-pressed={authMethod === method}
-                    disabled={method === "phone" && !isFirebaseConfigured}
                     onClick={() => {
                       setAuthMethod(method);
                       setError("");
@@ -981,14 +977,24 @@ export default function OnboardingWizard({
 
               <div
                 className="mt-6 grid gap-4"
-                hidden={!isFirebaseConfigured || authMethod !== "phone"}
+                hidden={authMethod !== "phone"}
               >
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+                  <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+                    <span aria-hidden="true">💬</span>
+                    {authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
+                  </p>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    {authLabel(language, "whatsappOtpTitle", getWhatsAppOtpStrings(language).title)}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    {authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
+                  </p>
                   <label
                     htmlFor="ayvam-onboarding-phone"
-                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                    className="mb-2 mt-4 block text-sm font-semibold text-slate-800 dark:text-slate-100"
                   >
-                    Phone number
+                    {authLabel(language, "whatsappOtpTab", getWhatsAppOtpStrings(language).tabLabel)}
                   </label>
                   <input
                     id="ayvam-onboarding-phone"
@@ -997,34 +1003,30 @@ export default function OnboardingWizard({
                     autoComplete="tel"
                     placeholder="+91 9876543210"
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    onChange={(event) => {
+                      setPhone(event.target.value);
+                      setPhoneVerificationToken("");
+                    }}
                     className={inputClass}
-                    disabled={Boolean(confirmation) || !isFirebaseConfigured}
+                    disabled={phoneOtpSent}
                   />
                   <button
                     type="button"
-                    disabled={
-                      isSendingOtp ||
-                      !isFirebaseConfigured ||
-                      (Boolean(confirmation) && resendCountdown > 0)
-                    }
+                    disabled={isSendingOtp}
                     onClick={() => void sendPhoneOtp()}
                     className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSendingOtp
                       ? "Sending codeâ€¦"
-                      : confirmation
-                        ? resendCountdown > 0
-                          ? `Resend code in ${resendCountdown}s`
-                          : "Resend phone OTP"
-                        : "Send phone OTP"}
+                      : authLabel(language, "whatsappOtpSend", getWhatsAppOtpStrings(language).sendButton)}
                   </button>
-                  {confirmation && (
+                  {phoneOtpSent && (
                     <button
                       type="button"
                       className="mt-2 w-full text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
                       onClick={() => {
-                        setConfirmation(null);
+                        setPhoneOtpSent(false);
+                        setPhoneVerificationToken("");
                         setOtp("");
                         setNotice("");
                         setError("");
@@ -1033,17 +1035,13 @@ export default function OnboardingWizard({
                       Change phone number
                     </button>
                   )}
-                  <div id={recaptchaContainerId} />
-                  {recaptcha && (
-                    <span className="sr-only">Phone verification challenge ready</span>
-                  )}
                 </div>
               </div>
               <p
                 className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400"
-                hidden={!isFirebaseConfigured || authMethod !== "phone"}
+                hidden={authMethod !== "phone"}
               >
-                Phone sign-in may send an SMS and incur carrier charges.
+                {authLabel(language, "whatsappOtpHint", getWhatsAppOtpStrings(language).hint)}
               </p>
               {authMethod === "google" && (
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center dark:border-slate-700 dark:bg-slate-900">
@@ -1155,6 +1153,12 @@ export default function OnboardingWizard({
                   ? `We sent a verification code to ${email}.`
                   : `We sent a verification code to ${phone}.`}
               </p>
+              {authMethod === "phone" && (
+                <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+                  <span aria-hidden="true">💬</span>
+                  {authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
+                </p>
+              )}
               <div className="mt-7">
                 <OtpCodeInput
                   value={authMethod === "email" ? emailOtp : otp}
@@ -1163,7 +1167,6 @@ export default function OnboardingWizard({
                   disabled={isSubmitting}
                 />
               </div>
-              <div id={recaptchaContainerId} />
               {error && (
                 <p className="mt-4 text-sm text-rose-600" role="alert">
                   {error}
@@ -1176,7 +1179,7 @@ export default function OnboardingWizard({
               )}
               <button
                 type="button"
-                disabled={isSubmitting || (authMethod === "phone" && !confirmation)}
+                disabled={isSubmitting}
                 onClick={() =>
                   void (authMethod === "email" ? verifyEmailOtp() : verifyPhoneOtp())
                 }
@@ -1205,7 +1208,8 @@ export default function OnboardingWizard({
                 onClick={() => {
                   setStep(1);
                   setEmailOtpSent(false);
-                  setConfirmation(null);
+                  setPhoneOtpSent(false);
+                  setPhoneVerificationToken("");
                   setOtp("");
                   setEmailOtp("");
                   setError("");
@@ -1588,7 +1592,7 @@ export default function OnboardingWizard({
               <button
                 type="button"
                 disabled={
-                  (!user && !emailVerificationToken) ||
+                  (!emailVerificationToken && !phoneVerificationToken) ||
                   !canCompleteLocation ||
                   isSubmitting
                 }

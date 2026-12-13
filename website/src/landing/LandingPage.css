@@ -1,0 +1,75 @@
+/* Public 22-language showcase & APK-download landing page (mobile-first). */
+.ayvam-landing {
+  --lp-green: #1b7a2e; --lp-green-dark: #0f5a20; --lp-bg: #f4faf2;
+  --lp-card: #ffffff; --lp-text: #17351d; --lp-muted: #4c6650;
+  --lp-radius: 16px; --lp-shadow: 0 6px 24px rgba(15, 90, 32, .12);
+  background: linear-gradient(180deg, #e9f6e4 0%, var(--lp-bg) 340px);
+  color: var(--lp-text); min-height: 100vh; font-family: inherit;
+}
+.ayvam-landing * { box-sizing: border-box; }
+.ayvam-landing__topbar {
+  position: sticky; top: 0; z-index: 10; display: flex; gap: 12px;
+  align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 10px 16px; background: rgba(255,255,255,.92); backdrop-filter: blur(6px);
+  box-shadow: 0 1px 0 rgba(15,90,32,.12);
+}
+.ayvam-landing__logo { font-weight: 800; font-size: 1.05rem; color: var(--lp-green-dark); }
+.ayvam-landing__lang { display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; }
+.ayvam-landing__lang select {
+  max-width: 58vw; padding: 8px 10px; border-radius: 999px; border: 2px solid var(--lp-green);
+  background: #fff; color: var(--lp-text); font-size: .95rem; font-weight: 600;
+}
+.ayvam-landing__hero { text-align: center; padding: 36px 20px 8px; max-width: 880px; margin: 0 auto; }
+.ayvam-landing__hero h1 { font-size: clamp(2.4rem, 10vw, 4rem); margin: 0; color: var(--lp-green-dark); letter-spacing: .5px; }
+.ayvam-landing__expansion { font-weight: 700; font-size: clamp(1rem, 4.5vw, 1.35rem); margin: 6px 0 0; }
+.ayvam-landing__tagline { font-size: clamp(1.15rem, 5vw, 1.6rem); font-weight: 800; color: var(--lp-green); margin: 10px 0 0; }
+.ayvam-landing__subtitle { color: var(--lp-muted); max-width: 640px; margin: 12px auto 0; line-height: 1.55; }
+.ayvam-landing__badge {
+  display: inline-block; margin-top: 16px; padding: 6px 14px; border-radius: 999px;
+  background: #fff3cd; color: #7a5b00; font-weight: 700; font-size: .9rem; border: 1px solid #f0d48a;
+}
+.ayvam-landing__ctas { display: flex; flex-direction: column; gap: 12px; margin: 20px auto 0; max-width: 420px; }
+.ayvam-landing__cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 16px 22px; border-radius: 999px; font-weight: 800; font-size: 1.05rem;
+  text-decoration: none; box-shadow: var(--lp-shadow); transition: transform .08s ease;
+}
+.ayvam-landing__cta:active { transform: scale(.98); }
+.ayvam-landing__cta--primary { background: var(--lp-green); color: #fff; }
+.ayvam-landing__cta--primary:hover { background: var(--lp-green-dark); }
+.ayvam-landing__cta--app { background: #fff; color: var(--lp-green-dark); border: 2px solid var(--lp-green); }
+.ayvam-landing__cta--whatsapp { background: #25d366; color: #06351a; }
+.ayvam-landing__regions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; color: var(--lp-muted); font-weight: 600; margin-top: 16px; }
+.ayvam-landing__section { max-width: 1080px; margin: 0 auto; padding: 34px 20px 6px; text-align: center; }
+.ayvam-landing__section h2 { font-size: clamp(1.5rem, 6vw, 2.1rem); margin: 0 0 6px; color: var(--lp-green-dark); }
+.ayvam-landing__section-sub { color: var(--lp-muted); margin: 0 auto 20px; max-width: 640px; }
+.ayvam-landing__grid { display: grid; grid-template-columns: 1fr; gap: 14px; text-align: start; }
+.ayvam-landing__card, .ayvam-landing__step {
+  background: var(--lp-card); border-radius: var(--lp-radius); padding: 20px;
+  box-shadow: var(--lp-shadow); border: 1px solid #dcebd6;
+}
+.ayvam-landing__card-icon, .ayvam-landing__step-icon { font-size: 1.9rem; }
+.ayvam-landing__card h3, .ayvam-landing__step h3 { margin: 8px 0 6px; font-size: 1.08rem; }
+.ayvam-landing__card p, .ayvam-landing__step p { margin: 0; color: var(--lp-muted); line-height: 1.55; }
+.ayvam-landing__links { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 20px; }
+.ayvam-landing__links a {
+  padding: 8px 14px; border-radius: 999px; background: #fff; border: 1px solid #cfe3c6;
+  color: var(--lp-green-dark); font-weight: 700; font-size: .9rem; text-decoration: none;
+}
+.ayvam-landing__steps { display: grid; grid-template-columns: 1fr; gap: 14px; text-align: start; }
+.ayvam-landing__qr { margin-top: 28px; background: #fff; border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); padding: 24px 18px; }
+.ayvam-landing__qr-svg { width: min(240px, 70vw); height: auto; border: 2px solid #dcebd6; border-radius: 12px; background: #fff; }
+.ayvam-landing__qr-hint { color: var(--lp-muted); font-weight: 600; }
+.ayvam-landing__support ul { list-style: none; padding: 0; margin: 14px auto 0; max-width: 560px; display: grid; gap: 10px; }
+.ayvam-landing__support li { background: #fff; border: 1px solid #dcebd6; border-radius: 12px; padding: 14px 16px; box-shadow: var(--lp-shadow); }
+.ayvam-landing__support a { color: var(--lp-green-dark); font-weight: 800; }
+.ayvam-landing__footer { text-align: center; color: var(--lp-muted); padding: 34px 20px 40px; font-size: .92rem; }
+.ayvam-landing__footer a { color: var(--lp-green-dark); font-weight: 700; }
+@media (min-width: 640px) {
+  .ayvam-landing__ctas { flex-direction: row; max-width: none; flex-wrap: wrap; justify-content: center; }
+  .ayvam-landing__cta { flex: 1 1 240px; max-width: 320px; }
+  .ayvam-landing__grid { grid-template-columns: repeat(2, 1fr); }
+  .ayvam-landing__steps { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 980px) { .ayvam-landing__grid { grid-template-columns: repeat(3, 1fr); } }
+[dir="rtl"] .ayvam-landing__card, [dir="rtl"] .ayvam-landing__step { text-align: right; }

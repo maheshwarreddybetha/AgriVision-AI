@@ -11,6 +11,10 @@ import OnboardingWizard, {
 } from "./components/Auth/OnboardingWizard";
 import { useAuth } from "./components/Auth/authContext";
 import type { AuthFarmer } from "./components/Auth/authStorage";
+import {
+  getWhatsAppOtpStrings,
+  normalizePhoneNumber,
+} from "./components/Auth/authValidation";
 import WhatsAppAlertsModal from "./components/WhatsAppAlertsModal";
 import LanguageSelectorModal from "./components/LanguageSelectorModal";
 import {
@@ -3707,6 +3711,61 @@ function migrateLocalStorageKey(
   }
 }
 
+function AuthMethodTabs(props: {
+  authTab: "password" | "mobile";
+  setAuthTab: (tab: "password" | "mobile") => void;
+  setAuthError: (value: string) => void;
+  setAuthPhoneNotice: (value: string) => void;
+  tabLabel: string;
+}) {
+  const active = { borderRadius: "10px", padding: "10px 12px", fontSize: "14px", fontWeight: 600, border: "1px solid #059669", background: "#ecfdf5", color: "#065f46", cursor: "pointer" } as const;
+  const idle = { borderRadius: "10px", padding: "10px 12px", fontSize: "14px", fontWeight: 600, border: "1px solid #d1d5db", background: "#fff", color: "#374151", cursor: "pointer" } as const;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "16px" }} role="group" aria-label="Sign-in method">
+      <button type="button" aria-pressed={props.authTab === "password"} onClick={() => { props.setAuthTab("password"); props.setAuthError(""); }} style={props.authTab === "password" ? active : idle}>
+        Username & Password
+      </button>
+      <button type="button" aria-pressed={props.authTab === "mobile"} onClick={() => { props.setAuthTab("mobile"); props.setAuthError(""); props.setAuthPhoneNotice(""); }} style={props.authTab === "mobile" ? active : idle}>
+        💬 {props.tabLabel}
+      </button>
+    </div>
+  );
+}
+
+function AuthPhoneOtpStep(props: {
+  otp: string;
+  setOtp: (value: string) => void;
+  notice: string;
+  submitting: boolean;
+  strings: ReturnType<typeof getWhatsAppOtpStrings>;
+  onResend: () => void;
+  onVerify: () => void;
+  onChangeNumber: () => void;
+}) {
+  return (
+    <>
+      <div className="form-group">
+        <label>Enter the 6-digit WhatsApp code</label>
+        <input type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6} value={props.otp} onChange={(e) => props.setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+      </div>
+      {props.notice && (
+        <div role="status" style={{ color: "#0369a1", background: "#f0f9ff", padding: "12px", borderRadius: "8px", marginBottom: "16px", fontSize: "13px" }}>{props.notice}</div>
+      )}
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" disabled={props.submitting} onClick={props.onResend}>
+          {props.submitting ? props.strings.sending : props.strings.resendButton}
+        </button>
+        <button type="button" className="primary-button" disabled={props.submitting} onClick={props.onVerify}>
+          {props.submitting ? "Verifying…" : "Verify and sign in"}
+        </button>
+      </div>
+      <button type="button" onClick={props.onChangeNumber} style={{ display: "block", width: "100%", marginTop: "10px", border: "none", background: "none", color: "#059669", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
+        Change phone number
+      </button>
+    </>
+  );
+}
+
 function App() {
   const {
     session: authSession,
@@ -3852,6 +3911,21 @@ function App() {
 
     const [authSubmitting, setAuthSubmitting] =
     useState(false);
+
+  const [authTab, setAuthTab] =
+    useState<"password" | "mobile">("password");
+
+  const [authPhone, setAuthPhone] =
+    useState("");
+
+  const [authPhoneOtp, setAuthPhoneOtp] =
+    useState("");
+
+  const [authPhoneOtpSent, setAuthPhoneOtpSent] =
+    useState(false);
+
+  const [authPhoneNotice, setAuthPhoneNotice] =
+    useState("");
 
       const [showAccountMenu, setShowAccountMenu] =
     useState(false);
@@ -10720,6 +10794,140 @@ const renderWeatherPage = () => {
     setAuthError("");
   };
 
+  const handleSendWhatsAppOtp = async () => {
+    if (backendUnavailable) {
+      setAuthError(
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL."
+      );
+      return;
+    }
+    const normalizedPhone = normalizePhoneNumber(authPhone);
+    if (!normalizedPhone) {
+      setAuthError("Enter a valid mobile number, such as +91 9876543210.");
+      return;
+    }
+    setAuthError("");
+    setAuthPhoneNotice("");
+    setAuthSubmitting(true);
+    try {
+      const response = await apiFetch(buildApiUrl("/api/auth/request-otp"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: normalizedPhone,
+          channel: "whatsapp",
+          language,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        setAuthError(
+          data.message ||
+            "WhatsApp OTP is not configured yet. Please sign in with Email OTP or continue as Guest."
+        );
+        return;
+      }
+      setAuthPhone(normalizedPhone);
+      setAuthPhoneOtpSent(true);
+      setAuthPhoneOtp("");
+      const developmentCode = String(data.developmentCode || "");
+      setAuthPhoneNotice(
+        developmentCode
+          ? `${data.message} Local development OTP: ${developmentCode}`
+          : data.message ||
+              getWhatsAppOtpStrings(language).sentNotice
+      );
+    } catch (error) {
+      console.error("WhatsApp OTP request failed:", error);
+      setAuthError(
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL."
+      );
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleVerifyWhatsAppOtp = async () => {
+    if (backendUnavailable) {
+      setAuthError(
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL."
+      );
+      return;
+    }
+    const normalizedPhone = normalizePhoneNumber(authPhone);
+    if (!normalizedPhone) {
+      setAuthError("Enter a valid mobile number, such as +91 9876543210.");
+      return;
+    }
+    if (!/^\d{6}$/.test(authPhoneOtp.trim())) {
+      setAuthError("Enter the 6-digit code sent to your WhatsApp.");
+      return;
+    }
+    setAuthError("");
+    setAuthSubmitting(true);
+    try {
+      const verifyResponse = await apiFetch(
+        buildApiUrl("/api/auth/phone-otp/verify"),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: normalizedPhone,
+            code: authPhoneOtp.trim(),
+          }),
+        }
+      );
+      const verifyData = await verifyResponse.json();
+      if (
+        !verifyResponse.ok ||
+        !verifyData.success ||
+        !verifyData.verificationToken
+      ) {
+        setAuthError(
+          verifyData.message || "That verification code is incorrect."
+        );
+        return;
+      }
+      const loginResponse = await apiFetch(buildApiUrl("/api/auth/login"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: normalizedPhone,
+          verificationToken: verifyData.verificationToken,
+          channel: "whatsapp",
+        }),
+      });
+      const loginData = await loginResponse.json();
+      if (!loginResponse.ok || !loginData.success) {
+        setAuthError(
+          loginData.message ||
+            "No AYVAM account is linked to this mobile number. Create an account first."
+        );
+        return;
+      }
+      setSession(loginData.farmer, loginData.sessionToken);
+      setShowOnboarding(false);
+      localStorage.setItem("ayvam-onboarding-complete", "true");
+      setShowAuthModal(false);
+      setAuthPhoneOtp("");
+      setAuthPhoneOtpSent(false);
+      setAuthPhoneNotice("");
+      setAuthError("");
+    } catch (error) {
+      console.error("WhatsApp OTP login failed:", error);
+      setAuthError(
+        backendState.userMessage ||
+          "Backend server not reachable — continue in Guest Mode or configure live API URL."
+      );
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
   const handleLogin = async () => {
     if (backendUnavailable) {
       setAuthError(
@@ -11746,8 +11954,55 @@ const renderWeatherPage = () => {
                 }
               }}
             >
-              {authMode === "login" ? (
+              {authMode === "login" && authTab === "mobile" ? (
                 <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "16px" }} role="group" aria-label="Sign-in method">
+                    <button type="button" onClick={() => { setAuthTab("password"); setAuthError(""); setAuthPhoneNotice(""); }} style={{ borderRadius: "10px", padding: "10px 12px", fontSize: "14px", fontWeight: 600, border: "1px solid #d1d5db", background: "#fff", color: "#374151", cursor: "pointer" }}>
+                      Username & Password
+                    </button>
+                    <button type="button" aria-pressed={authTab === "mobile"} onClick={() => { setAuthTab("mobile"); setAuthError(""); }} style={{ borderRadius: "10px", padding: "10px 12px", fontSize: "14px", fontWeight: 600, border: "1px solid #059669", background: "#ecfdf5", color: "#065f46", cursor: "pointer" }}>
+                      💬 {getWhatsAppOtpStrings(language).tabLabel}
+                    </button>
+                  </div>
+                  <p style={{ display: "inline-flex", alignItems: "center", gap: "6px", borderRadius: "999px", background: "#ecfdf5", color: "#065f46", padding: "4px 10px", fontSize: "12px", fontWeight: 600, marginBottom: "10px" }}>
+                    <span aria-hidden="true">💬</span>
+                    {getWhatsAppOtpStrings(language).badge}
+                  </p>
+                  <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>{getWhatsAppOtpStrings(language).title}</h3>
+                  <p style={{ fontSize: "13px", color: "#4b5563", margin: "0 0 14px", lineHeight: 1.5 }}>{getWhatsAppOtpStrings(language).hint}</p>
+                  <div className="form-group">
+                    <label>{getWhatsAppOtpStrings(language).tabLabel}</label>
+                    <input type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 9876543210" value={authPhone} disabled={authPhoneOtpSent} onChange={(e) => setAuthPhone(e.target.value)} />
+                  </div>
+                  {!authPhoneOtpSent ? (
+                    <button type="button" className="primary-button" disabled={authSubmitting} onClick={() => void handleSendWhatsAppOtp()} style={{ width: "100%" }}>
+                      {authSubmitting ? getWhatsAppOtpStrings(language).sending : getWhatsAppOtpStrings(language).sendButton}
+                    </button>
+                  ) : (
+                    <AuthPhoneOtpStep
+                      otp={authPhoneOtp}
+                      setOtp={setAuthPhoneOtp}
+                      notice={authPhoneNotice}
+                      submitting={authSubmitting}
+                      strings={getWhatsAppOtpStrings(language)}
+                      onResend={() => void handleSendWhatsAppOtp()}
+                      onVerify={() => void handleVerifyWhatsAppOtp()}
+                      onChangeNumber={() => { setAuthPhoneOtpSent(false); setAuthPhoneOtp(""); setAuthPhoneNotice(""); setAuthError(""); }}
+                    />
+                  )}
+                  {authError && (
+                    <div style={{ color: "#dc2626", background: "#fef2f2", padding: "12px", borderRadius: "8px", marginBottom: "16px", fontSize: "13px" }}>{authError}</div>
+                  )}
+                  <p style={{ textAlign: "center", marginTop: "18px", fontSize: "13px" }}>
+                    New to AYVAM AI?{" "}
+                    <button type="button" onClick={() => { setShowAuthModal(false); localStorage.removeItem("ayvam-onboarding-dismissed"); setShowOnboarding(true); setAuthError(""); }} style={{ border: "none", background: "none", color: "#27834a", fontWeight: 600, cursor: "pointer" }}>
+                      Create account
+                    </button>
+                  </p>
+                </>
+              ) : authMode === "login" ? (
+                <>
+                  <AuthMethodTabs authTab={authTab} setAuthTab={setAuthTab} setAuthError={setAuthError} setAuthPhoneNotice={setAuthPhoneNotice} tabLabel={getWhatsAppOtpStrings(language).tabLabel} />
                   <div className="form-group">
                     <label>Username</label>
 
@@ -11878,14 +12133,28 @@ const renderWeatherPage = () => {
                       lineHeight: 1.6,
                     }}
                   >
-                    <strong>Registration coming soon</strong>
+                    <strong>Create your account with WhatsApp OTP</strong>
 
-                    <p style={{ marginBottom: 0 }}>
-                      Farmer registration requires mobile OTP
-                      verification. This feature will be
-                      available once SMS verification is
-                      configured.
+                    <p style={{ marginBottom: "12px" }}>
+                      Enter your mobile number and we will send a
+                      6-digit OTP to your WhatsApp. Verify it, then
+                      choose a username and password to finish
+                      setting up your farmer profile.
                     </p>
+
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => {
+                        setShowAuthModal(false);
+                        localStorage.removeItem("ayvam-onboarding-dismissed");
+                        setShowOnboarding(true);
+                        setAuthError("");
+                      }}
+                      style={{ width: "100%" }}
+                    >
+                      💬 {getWhatsAppOtpStrings(language).sendButton}
+                    </button>
                   </div>
 
                   <div className="modal-actions">

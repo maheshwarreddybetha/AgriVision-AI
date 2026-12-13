@@ -91,6 +91,17 @@ async function loadCanonicalStrings() {
       finishAndOpenDashboard: "Finish and open dashboard →",
       savingProfile: "Saving profile…",
       loadingLocations: "Loading location options…",
+      whatsappOtpTab: "Mobile Number",
+      whatsappOtpBadge: "WhatsApp OTP",
+      whatsappOtpTitle: "Login with your mobile number",
+      whatsappOtpHint:
+        "We will send a 6-digit OTP to your WhatsApp. Please enter your 10-digit mobile number.",
+      whatsappOtpSend: "Send OTP via WhatsApp",
+      whatsappOtpResend: "Resend WhatsApp OTP",
+      whatsappOtpSending: "Sending code…",
+      whatsappOtpSent: "OTP sent on WhatsApp. Check your WhatsApp messages.",
+      emailOtpTab: "Email OTP",
+      guestLabel: "Continue as Guest",
     },
     cropDicts: {
       names: Object.fromEntries(
