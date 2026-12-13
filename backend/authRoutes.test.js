@@ -415,3 +415,50 @@ test("request-otp with channel sms sends via Twilio SMS (To +91..., From TWILIO_
     if (cached) require.cache[authPath] = cached;
   }
 });
+
+test("request-otp logs Twilio providerCode/providerMessage and returns generic 502", async (t) => {
+  const saved = {};
+  for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_SMS_FROM", "FAST2SMS_API_KEY", "ALLOW_CONSOLE_OTP"]) {
+    saved[key] = process.env[key];
+    delete process.env[key];
+  }
+  process.env.TWILIO_ACCOUNT_SID = "ACtest123";
+  process.env.TWILIO_AUTH_TOKEN = "auth-token";
+  process.env.TWILIO_SMS_FROM = "+14155238886";
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const errorLogs = [];
+  globalThis.fetch = async () => ({
+    ok: false, status: 400,
+    async json() { return { code: 21608, message: "The destination number is not a valid WhatsApp number.", status: 400 }; },
+  });
+  console.error = (...args) => errorLogs.push(args.join(" "));
+  const authPath = require.resolve("./authRoutes");
+  const cached = require.cache[authPath];
+  delete require.cache[authPath];
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+    for (const key of Object.keys(saved)) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    delete require.cache[authPath];
+    if (cached) require.cache[authPath] = cached;
+  });
+  const freshRegister = require("./authRoutes");
+  const routes = new Map();
+  freshRegister({
+    get: (path, handler) => routes.set(`GET ${path}`, handler),
+    post: (path, handler) => routes.set(`POST ${path}`, handler),
+    patch: (path, handler) => routes.set(`PATCH ${path}`, handler),
+  });
+  const result = await invoke(routes.get("POST /api/auth/request-otp"), {
+    body: { phone: "9052709941", channel: "sms", language: "en" },
+    ip: "198.51.100.99",
+  });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.code, "OTP_DELIVERY_FAILED");
+  assert.equal(result.body.providerCode, undefined);
+  assert.match(errorLogs.join("\n"), /Phone OTP delivery failed: code=21608 message=.*not a valid WhatsApp number/);
+});

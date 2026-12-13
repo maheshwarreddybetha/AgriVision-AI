@@ -9,6 +9,10 @@ const {
   buildMetaTemplatePayload,
   buildMetaTextPayload,
   buildTwilioForm,
+  postTwilioSms,
+  postFast2Sms,
+  smsFrom,
+  whatsappFrom,
   createOtpText,
   createSmsOtpText,
   createWhatsAppOtpSender,
@@ -388,6 +392,80 @@ test("SMS phone OTP service verifies cleanly end-to-end (request -> verify -> ti
   assert.equal(typeof ticket, "string");
   assert.equal(service.consumeTicket(ticket, "+919052709941"), true);
   assert.equal(service.consumeTicket(ticket, "+919052709941"), false);
+});
+
+test("postTwilioSms captures Twilio provider code/message on HTTP error", async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 400,
+    async json() { return { code: 21608, message: "The destination number is not a valid WhatsApp number.", status: 400 }; },
+  });
+  await assert.rejects(
+    postTwilioSms(fetchImpl, { accountSid: "ACtest", authToken: "token", from: "+14155238886", phone: "+919876543210", otp: "123456" }),
+    (error) => {
+      assert.equal(error.code, "SMS_PROVIDER_ERROR");
+      assert.equal(error.providerCode, "21608");
+      assert.match(error.providerMessage, /not a valid WhatsApp number/);
+      return true;
+    }
+  );
+});
+
+test("postFast2Sms captures status_code on HTTP error", async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 500,
+    async json() { return { status_code: 512, message: "Invalid sender ID." }; },
+  });
+  await assert.rejects(
+    postFast2Sms(fetchImpl, { apiKey: "k", senderId: "", phone: "+919876543210", otp: "123456" }),
+    (error) => {
+      assert.equal(error.providerCode, "512");
+      assert.equal(error.providerMessage, "Invalid sender ID.");
+      return true;
+    }
+  );
+});
+
+test("sendWhatsAppOtp captures Meta error.code/message (non-JSON-safe path)", async () => {
+  const sender = createWhatsAppOtpSender({
+    env: { WHATSAPP_ACCESS_TOKEN: "t", WHATSAPP_PHONE_NUMBER_ID: "123", NODE_ENV: "test" },
+    fetchImpl: async () => ({
+      ok: false, status: 400,
+      async json() { return { error: { code: 21212, message: "Invalid recipient number." } }; },
+    }),
+    logger: { info() {}, error() {} },
+  });
+  await assert.rejects(sender.sendWhatsAppOtp({ phone: "9876543210", otp: "123456" }), (error) => {
+    assert.equal(error.code, "WHATSAPP_PROVIDER_ERROR");
+    assert.equal(error.providerCode, "21212");
+    assert.equal(error.providerMessage, "Invalid recipient number.");
+    return true;
+  });
+});
+
+test("createPhoneOtpService preserves providerCode/providerMessage on OTP_DELIVERY_FAILED", async () => {
+  const service = createPhoneOtpService({
+    generateCode: () => "123456",
+    deliver: async () => {
+      const e = new Error("SMS provider rejected (HTTP 400).");
+      e.code = "SMS_PROVIDER_ERROR"; e.providerCode = "21608"; e.providerMessage = "Not opted in.";
+      throw e;
+    },
+  });
+  await assert.rejects(service.request("+919876543210", "127.0.0.1", "en"), (error) => {
+    assert.equal(error.code, "OTP_DELIVERY_FAILED");
+    assert.equal(error.providerCode, "21608");
+    assert.equal(error.providerMessage, "Not opted in.");
+    return true;
+  });
+});
+
+test("smsFrom/whatsappFrom strip quotes/whitespace and validate E.164", () => {
+  assert.equal(smsFrom({ TWILIO_SMS_FROM: '  "+14155238886"  ' }), "+14155238886");
+  assert.equal(smsFrom({ TWILIO_SMS_FROM: "whatsapp:+14155238886" }), "+14155238886");
+  assert.equal(smsFrom({ TWILIO_SMS_FROM: "not-a-number" }), "");
+  assert.equal(whatsappFrom({ TWILIO_WHATSAPP_FROM: ' "+14155238886" ' }), "whatsapp:+14155238886");
+  assert.equal(whatsappFrom({ TWILIO_WHATSAPP_FROM: "whatsapp:+14155238886" }), "whatsapp:+14155238886");
+  assert.equal(whatsappFrom({ TWILIO_WHATSAPP_FROM: "invalid" }), "");
 });
 
 });

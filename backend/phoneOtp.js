@@ -16,10 +16,11 @@ const MAX_REQUESTS_PER_IP_PER_HOUR = 10;
 const MAX_VERIFY_ATTEMPTS = 5;
 
 class PhoneOtpError extends Error {
-  constructor(code, message, providerCode = null) {
+  constructor(code, message, providerCode = null, providerMessage = null) {
     super(message);
     this.code = code;
     this.providerCode = providerCode;
+    this.providerMessage = providerMessage;
   }
 }
 
@@ -92,7 +93,8 @@ function createPhoneOtpService({
       throw new PhoneOtpError(
         "OTP_DELIVERY_FAILED",
         "We could not send the verification code. Please try again in a moment.",
-        error?.code || null
+        error?.providerCode ?? error?.code ?? null,
+        error?.providerMessage ?? null
       );
     }
     return code;

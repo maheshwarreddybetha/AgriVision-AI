@@ -351,7 +351,7 @@ module.exports = function registerAuthRoutes(app) {
     };
     const status = statusByCode[error.code] || 429;
     if (error.code === "OTP_DELIVERY_FAILED") {
-      console.error(context.logLabel || "OTP delivery failed:", error.providerCode || "UNKNOWN");
+      console.error(`${context.logLabel || "OTP delivery failed:"} code=${error.providerCode || "UNKNOWN"} message=${error.providerMessage || "UNKNOWN"}`);
     }
     return res.status(status).json({
       success: false,

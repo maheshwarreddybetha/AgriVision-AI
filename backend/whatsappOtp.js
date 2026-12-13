@@ -28,10 +28,29 @@ const SMS_NOT_CONFIGURED_MESSAGE =
   "Normal SMS OTP is not configured yet. Please choose WhatsApp OTP, Email OTP, or Guest mode.";
 
 class WhatsAppOtpError extends Error {
-  constructor(code, message) {
+  constructor(code, message, providerCode = null, providerMessage = null) {
     super(message);
     this.code = code;
+    this.providerCode = providerCode;
+    this.providerMessage = providerMessage;
   }
+}
+
+// Extract provider error details from Twilio/Meta/Fast2SMS JSON bodies without
+// keeping the raw payload (which must never reach the HTTP client or logs with secrets/OTPs).
+function extractProviderError(errBody) {
+  if (!errBody || typeof errBody !== "object") return { providerCode: null, providerMessage: null };
+  const codeRaw = errBody?.code ?? errBody?.error?.code ?? errBody?.status_code ?? errBody?.statusCode ?? null;
+  const providerCode = codeRaw == null || codeRaw === "" ? null : String(codeRaw).slice(0, 64);
+  const msgRaw = errBody?.message ?? errBody?.error?.message ?? null;
+  const providerMessage = typeof msgRaw === "string" && msgRaw.trim() ? msgRaw.trim().slice(0, 500) : null;
+  return { providerCode, providerMessage };
+}
+
+async function providerError(response, code, fallbackMessage) {
+  const errBody = await response.json().catch(() => null);
+  const { providerCode, providerMessage } = extractProviderError(errBody);
+  return new WhatsAppOtpError(code, fallbackMessage, providerCode, providerMessage);
 }
 
 // Short localized OTP texts for the core languages; other scheduled
@@ -100,15 +119,20 @@ function twilioConfig(env) {
   return { accountSid, authToken };
 }
 
+const E164_RE = /^\+[1-9]\d{7,14}$/;
+function cleanFromRaw(value) {
+  return String(value || "").trim().replace(/^['"]+|['"]+$/g, "").trim().replace(/^whatsapp:/i, "").trim();
+}
 function whatsappFrom(env) {
-  const raw = String(env.TWILIO_WHATSAPP_FROM || env.TWILIO_WHATSAPP_NUMBER || "").trim();
+  const raw = cleanFromRaw(env.TWILIO_WHATSAPP_FROM || env.TWILIO_WHATSAPP_NUMBER || "");
+  if (!raw || !E164_RE.test(raw)) return "";
   if (!raw) return "";
   return raw.startsWith("whatsapp:") ? raw : `whatsapp:${raw}`;
 }
 
 function smsFrom(env) {
-  const raw = String(env.TWILIO_SMS_FROM || env.SMS_OTP_FROM_NUMBER || "").trim();
-  return raw ? (raw.startsWith("whatsapp:") ? raw.slice("whatsapp:".length) : raw) : "";
+  const raw = cleanFromRaw(env.TWILIO_SMS_FROM || env.SMS_OTP_FROM_NUMBER || "");
+  return E164_RE.test(raw) ? raw : "";
 }
 
 function buildMetaTemplatePayload({ phone, otp, language, templateName }) {
@@ -177,10 +201,7 @@ async function postTwilioSms(fetchImpl, { accountSid, authToken, from, phone, ot
     }
   );
   if (!response.ok) {
-    throw new WhatsAppOtpError(
-      "SMS_PROVIDER_ERROR",
-      `SMS provider rejected the message (HTTP ${response.status}).`
-    );
+    throw await providerError(response, "SMS_PROVIDER_ERROR", `SMS provider rejected the message (HTTP ${response.status}).`);
   }
   const result = await response.json().catch(() => null);
   return result?.sid || null;
@@ -194,10 +215,7 @@ async function postFast2Sms(fetchImpl, { apiKey, senderId, phone, otp }) {
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) {
-    throw new WhatsAppOtpError(
-      "SMS_PROVIDER_ERROR",
-      `SMS provider rejected the message (HTTP ${response.status}).`
-    );
+    throw await providerError(response, "SMS_PROVIDER_ERROR", `SMS provider rejected the message (HTTP ${response.status}).`);
   }
   const result = await response.json().catch(() => null);
   return result?.request_id || null;
@@ -211,10 +229,7 @@ async function postJson(fetchImpl, url, payload, headers) {
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) {
-    throw new WhatsAppOtpError(
-      "WHATSAPP_PROVIDER_ERROR",
-      `WhatsApp provider rejected the message (HTTP ${response.status}).`
-    );
+    throw await providerError(response, "WHATSAPP_PROVIDER_ERROR", `WhatsApp provider rejected the message (HTTP ${response.status}).`);
   }
   const result = await response.json().catch(() => null);
   return result?.messages?.[0]?.id || result?.sid || null;
@@ -228,10 +243,7 @@ async function postForm(fetchImpl, url, form, headers) {
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) {
-    throw new WhatsAppOtpError(
-      "WHATSAPP_PROVIDER_ERROR",
-      `WhatsApp provider rejected the message (HTTP ${response.status}).`
-    );
+    throw await providerError(response, "WHATSAPP_PROVIDER_ERROR", `WhatsApp provider rejected the message (HTTP ${response.status}).`);
   }
   const result = await response.json().catch(() => null);
   return result?.sid || null;
@@ -392,6 +404,7 @@ module.exports = {
   buildMetaTemplatePayload,
   buildMetaTextPayload,
   buildTwilioForm,
+  extractProviderError,
   createWhatsAppOtpSender,
 };
 
