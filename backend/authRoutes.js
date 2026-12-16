@@ -353,11 +353,17 @@ module.exports = function registerAuthRoutes(app) {
     if (error.code === "OTP_DELIVERY_FAILED") {
       console.error(`${context.logLabel || "OTP delivery failed:"} code=${error.providerCode || "UNKNOWN"} message=${error.providerMessage || "UNKNOWN"}`);
     }
-    return res.status(status).json({
+    const responseBody = {
       success: false,
       code: error.code || "OTP_FAILED",
       message: error.message || "Unable to send a verification code.",
-    });
+    };
+    // Temporarily include provider details for OTP_DELIVERY_FAILED to debug Twilio/Resend rejections
+    if (error.code === "OTP_DELIVERY_FAILED") {
+      responseBody.providerCode = error.providerCode;
+      responseBody.providerMessage = error.providerMessage;
+    }
+    return res.status(status).json(responseBody);
   }
 
   // Unified OTP request: { phone, channel: "whatsapp" | "sms" | "email", email, language }
