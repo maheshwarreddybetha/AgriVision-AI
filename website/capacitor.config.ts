@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.ayvamai.app',
+  appId: 'com.agrivision.ai',
   appName: "AYVAM AI",
   webDir: 'dist',
   server: {
