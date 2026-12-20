@@ -26,6 +26,17 @@ function createResendEmailDelivery({
     });
 
     if (!response.ok) {
+      // Capture the provider response body for Render logs (it never contains
+      // the API key), but keep the thrown message stable and secret-free.
+      let responseBody;
+      try {
+        responseBody = await response.text();
+      } catch {
+        responseBody = "<unreadable response body>";
+      }
+      console.error(
+        `[Resend] Email delivery rejected: HTTP ${response.status} body=${responseBody}`
+      );
       const error = new Error(
         `Resend rejected the verification email (HTTP ${response.status}).`
       );

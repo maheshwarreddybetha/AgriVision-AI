@@ -371,7 +371,7 @@ module.exports = function registerAuthRoutes(app) {
     const status = statusByCode[error.code] || 429;
     // Log only message and code, never secrets, OTPs, or full credentials
     if (error.code === "EMAIL_SEND_FAILED" || error.code === "OTP_DELIVERY_FAILED") {
-      console.error(`${context.logLabel || "Email OTP delivery failed:"} code=${error.code} message=${error.message || "UNKNOWN"}`);
+      console.error(`${context.logLabel || "Email OTP delivery failed:"} code=${error.code} providerCode=${error.providerCode ?? "<none>"} message=${error.message || "UNKNOWN"}`);
     }
     const responseBody = {
       success: false,
@@ -530,8 +530,9 @@ module.exports = function registerAuthRoutes(app) {
       const status = error.code === "EMAIL_SEND_FAILED" ? 502 : 429;
       if (error.code === "EMAIL_SEND_FAILED") {
         console.error(
-          "Email OTP delivery failed:",
-          error.message || "UNKNOWN"
+          `[Email OTP] send failed: code=${error.code} providerCode=${
+            error.providerCode ?? "<none>"
+          } message=${error.message || "UNKNOWN"}`
         );
       }
       return res.status(status).json({
