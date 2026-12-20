@@ -9,7 +9,7 @@ export const LANDING_TAGLINE = "AI-Powered Smart Farming 🌱";
 export const LANDING_VERSION = "v1.0.0";
 export const LANDING_APK_FILE = "ayvam-ai-v1.0.0.apk";
 export const DEFAULT_APK_DOWNLOAD_URL =
-  "https://github.com/maheshwarreddybetha/AYVAM-AI/releases/latest/download/ayvam-ai-v1.0.0.apk";
+  "https://github.com/maheshwarreddybetha/AgriVision-AI/releases/latest/download/ayvam-ai-v1.0.0.apk";
 export const WHATSAPP_PHONE_DISPLAY = "+91 93904 58793";
 export const WHATSAPP_PHONE_LINK = "tel:+919390458793";
 export const WHATSAPP_URL = "https://wa.me/919390458793";

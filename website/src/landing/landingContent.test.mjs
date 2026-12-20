@@ -20,7 +20,7 @@ test("landing renders brand title, tagline and expansion", () => {
 
 test("APK download link points to the v1.0.0 GitHub release asset (env-overridable)", () => {
   assert.equal(DEFAULT_APK_DOWNLOAD_URL,
-    "https://github.com/maheshwarreddybetha/AYVAM-AI/releases/latest/download/ayvam-ai-v1.0.0.apk");
+    "https://github.com/maheshwarreddybetha/AgriVision-AI/releases/latest/download/ayvam-ai-v1.0.0.apk");
   assert.equal(getApkDownloadUrl(""), DEFAULT_APK_DOWNLOAD_URL);
   assert.equal(getApkDownloadUrl(null), DEFAULT_APK_DOWNLOAD_URL);
   assert.equal(getApkDownloadUrl("https://example.com/ayvam.apk"), "https://example.com/ayvam.apk");
