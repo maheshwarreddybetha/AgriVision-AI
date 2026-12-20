@@ -17,6 +17,7 @@ export type FarmerLocation = {
   district: string;
   block: string;
   village: string;
+  pincode?: string;
   locality: string;
   latitude: number | null;
   longitude: number | null;
@@ -201,6 +202,9 @@ export function parseLocationHierarchy(value: unknown): FarmerLocation | null {
     district: (record.district as string).trim(),
     block: (record.block as string).trim(),
     village: (record.village as string).trim(),
+    ...(typeof record.pincode === "string" && record.pincode.trim()
+      ? { pincode: record.pincode.replace(/\D/g, "").slice(0, 6) }
+      : {}),
     locality: typeof record.locality === "string" ? record.locality.trim() : "",
     latitude,
     longitude,
