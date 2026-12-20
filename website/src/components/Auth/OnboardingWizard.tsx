@@ -1456,7 +1456,7 @@ export default function OnboardingWizard({
                   onClick={() => void requestCurrentLocation()}
                   className="rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
                 >
-                  {isLocating ? "Finding locationâ€¦" : "â—Ž Use Current Location"}
+                  {isLocating ? "Finding location…" : "◎ Use Current Location"}
                 </button>
               </div>
 
