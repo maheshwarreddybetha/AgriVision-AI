@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
   buildApiUrl,
@@ -130,7 +130,7 @@ export default function OnboardingWizard({
 }: Props) {
   const [step, setStep] = useState(0);
   const [authIntent, setAuthIntent] = useState<AuthIntent>("signup");
-  const [authMethod, setAuthMethod] = useState<AuthMethod>("phone");
+  const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [profileSection, setProfileSection] =
     useState<ProfileSection>("identity");
   const [language, setLanguage] = useState(initialLanguage);
@@ -1081,7 +1081,7 @@ export default function OnboardingWizard({
                     className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSendingOtp
-                      ? "Sending codeâ€¦"
+                      ? "Sending code…"
                       : phoneOtpChannel === "sms"
                         ? getPhoneOtpStrings(language, "sms").sendButton
                         : authLabel(language, "whatsappOtpSend", getWhatsAppOtpStrings(language).sendButton)}
@@ -1158,7 +1158,7 @@ export default function OnboardingWizard({
                     onClick={() => void sendEmailOtp()}
                     className="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {isSendingEmailOtp ? "Sending codeâ€¦" : "Send email OTP"}
+                    {isSendingEmailOtp ? "Sending code…" : "Send email OTP"}
                   </button>
                 ) : (
                   <div className="mt-3 space-y-2">
@@ -1169,7 +1169,7 @@ export default function OnboardingWizard({
                       className="w-full rounded-xl border border-emerald-700 px-4 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-200"
                     >
                       {isSendingEmailOtp
-                        ? "Sending codeâ€¦"
+                        ? "Sending code…"
                         : resendCountdown > 0
                           ? `Resend code in ${resendCountdown}s`
                           : "Resend email OTP"}
