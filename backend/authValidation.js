@@ -80,11 +80,11 @@ function parseFarmerLocation(value) {
   }
 
   if (
-    (location.latitude !== undefined &&
+    (location.latitude != null &&
       (!Number.isFinite(location.latitude) ||
         location.latitude < -90 ||
         location.latitude > 90)) ||
-    (location.longitude !== undefined &&
+    (location.longitude != null &&
       (!Number.isFinite(location.longitude) ||
         location.longitude < -180 ||
         location.longitude > 180))
