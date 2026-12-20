@@ -101,6 +101,23 @@ function indiaLocationOptions({ level, state, district, block }) {
         return [...TELANGANA_33[match]].sort((a, b) => a.localeCompare(b));
       }
     }
+    if (level === "village" && block) {
+      // Search across all Telangana postal records by mandal/taluk name
+      // (ignores outdated pre-2016 district names like Nalgonda vs Suryapet)
+      const telanganaRows = postalRecords.filter((row) =>
+        belongsToState(row, "Telangana")
+      );
+      const blockMatches = telanganaRows.filter((row) =>
+        samePlace(row.taluk, block)
+      );
+      if (blockMatches.length > 0) {
+        return uniqueSorted(
+          blockMatches.map((row) =>
+            clean(row.officeName).replace(/\s+(?:B\.O|S\.O|H\.O)$/i, "")
+          )
+        );
+      }
+    }
   }
 
   let records = postalRecords;
