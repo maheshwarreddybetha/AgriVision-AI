@@ -38,6 +38,7 @@ export type OnboardingProfile = {
     district: string;
     block: string;
     village: string;
+    pincode: string;
     locality: string;
     latitude: number | null;
     longitude: number | null;
@@ -93,6 +94,7 @@ const emptyLocation: FormLocation = {
   district: "",
   block: "",
   village: "",
+  pincode: "",
   locality: "",
   latitude: null,
   longitude: null,
@@ -184,18 +186,17 @@ export default function OnboardingWizard({
     password.length >= 8 &&
     password.length <= 128 &&
     password === passwordConfirmation;
-  const canCompleteLocation =
-    Boolean(
-      location.country &&
-        location.state &&
-        location.district &&
-        location.block &&
-        location.village &&
-        location.crop &&
-        (location.landUnit === "acres" || location.landUnit === "hectares") &&
-        Number.isFinite(location.landSize) &&
-        location.landSize > 0
-    );
+  const canCompleteLocation = Boolean(
+    location.country &&
+      location.state &&
+      location.district &&
+      location.block &&
+      location.village.trim() &&
+      location.crop &&
+      (location.landUnit === "acres" || location.landUnit === "hectares") &&
+      Number.isFinite(location.landSize) &&
+      location.landSize > 0
+  );
 
   const fetchLocationOptions = useCallback(async (
     level: LocationLevel,
@@ -300,7 +301,7 @@ export default function OnboardingWizard({
   };
 
   const selectState = (state: string) => {
-    const next = { ...location, state, district: "", block: "", village: "" };
+    const next = { ...location, state, district: "", block: "", village: "", pincode: "" };
     setLocation(next);
     setOptions((current) => ({
       ...current,
@@ -312,7 +313,7 @@ export default function OnboardingWizard({
   };
 
   const selectDistrict = (district: string) => {
-    const next = { ...location, district, block: "", village: "" };
+    const next = { ...location, district, block: "", village: "", pincode: "" };
     setLocation(next);
     setOptions((current) => ({ ...current, block: [], village: [] }));
     if (district) void updateLocationOptions("block", next);
@@ -321,8 +322,6 @@ export default function OnboardingWizard({
   const selectBlock = (block: string) => {
     const next = { ...location, block, village: "" };
     setLocation(next);
-    setOptions((current) => ({ ...current, village: [] }));
-    if (block) void updateLocationOptions("village", next);
   };
 
   const finishSignIn = (data: {
@@ -341,6 +340,7 @@ export default function OnboardingWizard({
         district: String(savedLocation.district || ""),
         block: String(savedLocation.block || ""),
         village: String(savedLocation.village || ""),
+        pincode: String(savedLocation.pincode || ""),
         locality: String(savedLocation.locality || ""),
         latitude:
           typeof savedLocation.latitude === "number"
@@ -651,6 +651,7 @@ export default function OnboardingWizard({
             locality: String(
               address.neighbourhood || address.suburb || address.road || ""
             ),
+            pincode: String(address.postcode || "").replace(/\D/g, "").slice(0, 6),
             state,
             latitude: coords.latitude,
             longitude: coords.longitude,
@@ -718,7 +719,11 @@ export default function OnboardingWizard({
         name: name.trim() || "AYVAM Farmer",
         username,
         language,
-        location,
+        location: {
+          ...location,
+          village: location.village.trim(),
+          pincode: location.pincode.trim(),
+        },
       };
       const registration =
         phoneVerificationToken && !emailVerificationToken
@@ -922,7 +927,7 @@ export default function OnboardingWizard({
                   role="alert"
                   className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
                 >
-                  <strong>Backend server not reachable â€” continue in Guest Mode or configure live API URL.</strong>
+                  <strong>Backend server not reachable — continue in Guest Mode or configure live API URL.</strong>
                   <p className="mt-1">
                     {backendState.configError ||
                       "No live API URL is configured for this Android app (VITE_API_BASE_URL is unset or localhost), so Email OTP and Google Sign-In cannot reach the server. Guest Mode keeps all core features available."}
@@ -936,8 +941,6 @@ export default function OnboardingWizard({
                   </button>
                 </div>
               )}
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              </p>
 
               <div className="mt-5 grid grid-cols-2 gap-3" role="group" aria-label="Account action">
                 {([
@@ -1010,7 +1013,7 @@ export default function OnboardingWizard({
               >
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
                   <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
-                    <span aria-hidden="true">{phoneOtpChannel === "sms" ? "💬" : "💬"}</span>
+                    <span aria-hidden="true">💬</span>
                     {phoneOtpChannel === "sms"
                       ? getPhoneOtpStrings(language, "sms").badge
                       : authLabel(language, "whatsappOtpBadge", getWhatsAppOtpStrings(language).badge)}
@@ -1118,7 +1121,7 @@ export default function OnboardingWizard({
                   </p>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                     {backendUnavailable
-                      ? "Backend server not reachable â€” continue in Guest Mode or configure live API URL. Google Sign-In also needs Firebase configuration (VITE_FIREBASE_* in website/.env), which is not set in this build."
+                      ? "Backend server not reachable — continue in Guest Mode or configure live API URL. Google Sign-In also needs Firebase configuration (VITE_FIREBASE_* in website/.env), which is not set in this build."
                       : "Google Sign-In is not available in this build yet. It needs Firebase configuration (VITE_FIREBASE_* in website/.env) and this app domain added to Firebase authorized domains. You can use Email OTP instead."}
                   </p>
                 </div>
@@ -1205,7 +1208,7 @@ export default function OnboardingWizard({
               >
                 Continue as Guest
               </button>
-              </div>
+            </div>
           )}
 
           {step === 2 && (
@@ -1258,7 +1261,7 @@ export default function OnboardingWizard({
                 className="mt-6 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSubmitting
-                  ? "Verifyingâ€¦"
+                  ? "Verifying…"
                   : authIntent === "signin"
                     ? "Verify and sign in"
                     : "Verify and continue"}
@@ -1337,8 +1340,7 @@ export default function OnboardingWizard({
                     <input
                       id="ayvam-username"
                       value={username}
-                      onChange={(event) =>
-                      {
+                      onChange={(event) => {
                         setUsername(
                           event.target.value
                             .toLowerCase()
@@ -1355,7 +1357,7 @@ export default function OnboardingWizard({
                   </div>
                   <div className="mt-2 flex min-h-5 items-center justify-between gap-3 text-xs">
                     <span className="text-slate-500 dark:text-slate-400">
-                      3â€“24 characters: lowercase letters, numbers, underscores.
+                      3–24 characters: lowercase letters, numbers, underscores.
                     </span>
                     {usernameValid && (
                       <span
@@ -1369,7 +1371,7 @@ export default function OnboardingWizard({
                         }
                       >
                         {usernameStatus === "checking"
-                          ? "Checkingâ€¦"
+                          ? "Checking…"
                           : usernameStatus === "available"
                             ? "Available"
                             : usernameStatus === "taken"
@@ -1439,7 +1441,7 @@ export default function OnboardingWizard({
                 Set your farm location
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                Select each location from the lists. GPS may fill the state and district for you.
+                Select your state, district, and mandal from the lists, then enter your village name and pincode.
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-emerald-50 p-4 dark:bg-emerald-950/30">
                 <div>
@@ -1496,18 +1498,53 @@ export default function OnboardingWizard({
                   className={selectClass}
                   onChange={selectBlock}
                 />
-                <LocationSelect
-                  label="Village / Post Office"
-                  value={location.village}
-                  options={options.village}
-                  placeholder="Select village / post office"
-                  disabled={!location.block || isLoadingLocations}
-                  className={selectClass}
-                  onChange={(village) =>
-                    setLocation((current) => ({ ...current, village }))
-                  }
-                />
                 <div>
+                  <label
+                    htmlFor="ayvam-village"
+                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    Village Name
+                  </label>
+                  <input
+                    id="ayvam-village"
+                    type="text"
+                    value={location.village}
+                    onChange={(event) =>
+                      setLocation((current) => ({
+                        ...current,
+                        village: event.target.value,
+                      }))
+                    }
+                    maxLength={120}
+                    placeholder="Enter your village name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="ayvam-pincode"
+                    className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    Pincode
+                  </label>
+                  <input
+                    id="ayvam-pincode"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={location.pincode}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "").slice(0, 6);
+                      setLocation((current) => ({
+                        ...current,
+                        pincode: digits,
+                      }));
+                    }}
+                    placeholder="e.g. 508246"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="sm:col-span-2">
                   <label
                     htmlFor="ayvam-locality"
                     className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
@@ -1633,7 +1670,6 @@ export default function OnboardingWizard({
                   {authLabel(language, "maybeLater", "Maybe later")}
                 </button>
               )}
-
             </div>
 
             {step === 0 && (
