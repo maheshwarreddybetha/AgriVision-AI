@@ -66,6 +66,24 @@ const resendEmailDelivery = createResendEmailDelivery({
   from: process.env.RESEND_FROM,
 });
 
+// Startup check: log email delivery configuration status (no secrets)
+function logEmailConfigStatus() {
+  const hasResend = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM);
+  const hasSmtp = Boolean(
+    process.env.SMTP_HOST &&
+    process.env.SMTP_PORT &&
+    process.env.SMTP_USER &&
+    process.env.SMTP_PASS
+  );
+  console.info(
+    `[Email OTP] Delivery configured: ${hasResend ? "Resend (HTTPS)" : hasSmtp ? "SMTP" : "none"}`
+  );
+  if (!hasResend && !hasSmtp && process.env.NODE_ENV === "production") {
+    console.warn("[Email OTP] WARNING: No email delivery provider configured in production.");
+  }
+}
+logEmailConfigStatus();
+
 function getEmailTransport() {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT);
@@ -345,24 +363,21 @@ module.exports = function registerAuthRoutes(app) {
       OTP_COOLDOWN: 429,
       OTP_RATE_LIMITED: 429,
       OTP_DELIVERY_FAILED: 502,
+      EMAIL_SEND_FAILED: 502,
       WHATSAPP_OTP_NOT_CONFIGURED: 503,
       SMS_OTP_NOT_CONFIGURED: 503,
       EMAIL_OTP_NOT_CONFIGURED: 503,
     };
     const status = statusByCode[error.code] || 429;
-    if (error.code === "OTP_DELIVERY_FAILED") {
-      console.error(`${context.logLabel || "OTP delivery failed:"} code=${error.providerCode || "UNKNOWN"} message=${error.providerMessage || "UNKNOWN"}`);
+    // Log only message and code, never secrets, OTPs, or full credentials
+    if (error.code === "EMAIL_SEND_FAILED" || error.code === "OTP_DELIVERY_FAILED") {
+      console.error(`${context.logLabel || "Email OTP delivery failed:"} code=${error.code} message=${error.message || "UNKNOWN"}`);
     }
     const responseBody = {
       success: false,
-      code: error.code || "OTP_FAILED",
-      message: error.message || "Unable to send a verification code.",
+      code: error.code || "EMAIL_SEND_FAILED",
+      message: error.message || "Unable to send a verification email.",
     };
-    // Temporarily include provider details for OTP_DELIVERY_FAILED to debug Twilio/Resend rejections
-    if (error.code === "OTP_DELIVERY_FAILED") {
-      responseBody.providerCode = error.providerCode;
-      responseBody.providerMessage = error.providerMessage;
-    }
     return res.status(status).json(responseBody);
   }
 
@@ -512,20 +527,17 @@ module.exports = function registerAuthRoutes(app) {
         ...(isDevEmailOtpEnabled() ? { developmentCode: code } : {}),
       });
     } catch (error) {
-      const status = error.code === "OTP_DELIVERY_FAILED" ? 502 : 429;
-      if (error.code === "OTP_DELIVERY_FAILED") {
+      const status = error.code === "EMAIL_SEND_FAILED" ? 502 : 429;
+      if (error.code === "EMAIL_SEND_FAILED") {
         console.error(
           "Email OTP delivery failed:",
-          error.providerCode || "UNKNOWN"
+          error.message || "UNKNOWN"
         );
       }
       return res.status(status).json({
         success: false,
-        code: error.code || "EMAIL_OTP_FAILED",
-        message:
-          error.providerCode === "EAUTH"
-            ? "Email server rejected its credentials. Check SMTP_USER and SMTP_PASS in backend/.env."
-            : error.message || "Unable to send a verification email.",
+        code: error.code || "EMAIL_SEND_FAILED",
+        message: error.message || "Unable to send a verification email.",
       });
     }
   };

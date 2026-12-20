@@ -35,6 +35,7 @@ function createEmailOtpService({
 
   async function request(email, requester) {
     const sentAt = now();
+    // Clean up old entries in request history and tickets
     for (const [key, timestamps] of requestHistory.entries()) {
       const recent = timestamps.filter(
         (timestamp) => sentAt - timestamp < REQUEST_WINDOW_MS
@@ -45,6 +46,8 @@ function createEmailOtpService({
     for (const [ticketHash, record] of tickets.entries()) {
       if (record.expiresAt <= sentAt) tickets.delete(ticketHash);
     }
+
+    // Check rate limits (hourly window) BEFORE generating OTP
     const history = (requestHistory.get(email) || []).filter(
       (timestamp) => sentAt - timestamp < REQUEST_WINDOW_MS
     );
@@ -52,15 +55,6 @@ function createEmailOtpService({
     const requesterHistory = (requestHistory.get(requesterKey) || []).filter(
       (timestamp) => sentAt - timestamp < REQUEST_WINDOW_MS
     );
-    if (
-      history.length > 0 &&
-      sentAt - history[history.length - 1] < RESEND_COOLDOWN_MS
-    ) {
-      throw new EmailOtpError(
-        "OTP_COOLDOWN",
-        "Wait one minute before requesting another verification code."
-      );
-    }
     if (history.length >= MAX_REQUESTS_PER_HOUR) {
       throw new EmailOtpError(
         "OTP_RATE_LIMITED",
@@ -74,11 +68,18 @@ function createEmailOtpService({
       );
     }
 
-    history.push(sentAt);
-    requestHistory.set(email, history);
-    requesterHistory.push(sentAt);
-    requestHistory.set(requesterKey, requesterHistory);
+    // Cooldown check: if last successful request was within RESEND_COOLDOWN_MS
+    if (
+      history.length > 0 &&
+      sentAt - history[history.length - 1] < RESEND_COOLDOWN_MS
+    ) {
+      throw new EmailOtpError(
+        "OTP_COOLDOWN",
+        "Wait one minute before requesting another verification code."
+      );
+    }
 
+    // Generate OTP and store challenge
     const code = generateCode();
     const salt = crypto.randomBytes(16);
     challenges.set(email, {
@@ -88,16 +89,25 @@ function createEmailOtpService({
       attempts: 0,
     });
 
+    // Attempt delivery first
     try {
       await deliver(email, code, requester);
     } catch (error) {
+      // Delivery failed: remove challenge, do NOT record cooldown
       challenges.delete(email);
       throw new EmailOtpError(
-        "OTP_DELIVERY_FAILED",
+        "EMAIL_SEND_FAILED",
         "We could not send the verification email. Check the email service configuration.",
         error?.code || null
       );
     }
+
+    // Delivery succeeded: NOW record the request in history (cooldown & rate limit)
+    history.push(sentAt);
+    requestHistory.set(email, history);
+    requesterHistory.push(sentAt);
+    requestHistory.set(requesterKey, requesterHistory);
+
     return code;
   }
 
